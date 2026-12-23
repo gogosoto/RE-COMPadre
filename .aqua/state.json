@@ -153,6 +153,12 @@
       "question": "Live watching: new package",
       "answer": "Frida 17, optional (recompadre[live]).",
       "date": "2026-12-23"
+    },
+    {
+      "stage": "feature",
+      "question": "Live watching: additions beyond REA",
+      "answer": "The owner asked for innovations. Added: 'what did that?', live calls as claims, real inputs for rewrite tests, and comparing running code with the file.",
+      "date": "2026-12-23"
     }
   ],
   "features": {
@@ -167,13 +173,17 @@
         "title": "Watch programs while they run",
         "size": "large",
         "weight": "T2",
-        "spec": "",
+        "spec": "specs/001-live-watching",
         "branch": "main",
         "base": "733b70c799d9314e0a93f58cfee795924d1fcc3f",
         "screens": [],
         "steps": {
           "research": true,
-          "questions": true
+          "questions": true,
+          "specify": true,
+          "trackerOpen": {
+            "skipped": "no tracker"
+          }
         }
       },
       {
