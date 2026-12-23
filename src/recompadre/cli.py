@@ -14,7 +14,7 @@ import subprocess
 import sys
 import time
 
-from . import __version__, claims, plain, versions, zword
+from . import __version__, claims, live, plain, versions, zword
 from .index import CALL, CALLSLOT, CODE_KINDS, KINDS, LEA, IMM, PTR, READ, REL, RW, TABLE, VIA, WRITE
 from .project import PROVIDED, Project
 from .session import Session
@@ -41,6 +41,14 @@ ask   (ADDR is an address or a name; for Android, Java and .NET use names such a
   run FUNC [ARG...]        emulate a function; the program itself never runs
   notes ADDR | LO-HI       what your notes already say about it
   audit                    everything the program needs from outside, and what you have covered
+watch it run (optional extra: pip install frida)
+  watch FUNC...            each run: what went in, what came out, who called it   (--seconds N, --samples N)
+  watch --writes ADDR      which code changes this address                        (--size 1|2|4|8)
+  watch --did-that         do one thing, and see which functions ran only then
+  watch --script FILE      run your own Frida script inside the program
+       --pid N | --program FILE --with "ARGS"     join a running program, or start another one
+  programs [TEXT]          running programs and their numbers
+  config live on|off       may AI agents do this from this project? off until you say so
 prove
   claim TEXT               check one claim, e.g. claim "calls 1040 -> Sleep"
   check [PATH...]          check every claim in your notes; exit 1 if any is false
@@ -303,6 +311,7 @@ def cmd_callers(c, a, say):
         say("only the raw index has: " + ", ".join(f"{s:X}" for s in sorted(d2)[:12]) + "  (zword missed these)")
     if not d1 and (cut or not d2):
         say(f"every call site zword returned ({len(z)}) is included" if cut else "both engines agree")
+    live.rows(c, say, live.seen(c, to=c.same(r) | {r}))
     say("limits: calls through registers or virtual tables appear only as address-taken rows.")
     prior(c, say, r, f[1] if f else None)
 
@@ -327,6 +336,7 @@ def cmd_callees(c, a, say):
     raw, lack, extra = c.crosscheck(f[0])
     say(f"{n} total, {ind} indirect. " + (f"both engines agree on all {len(raw)} direct calls" if not lack and not extra else
         "MISMATCH: zword lacks " + (", ".join(f"{s:X}" for s in lack) or "none") + "; only zword has " + (", ".join(f"{s:X}" for s in extra) or "none")))
+    live.rows(c, say, [x for lo, hi in c.ix.parts(f[0]) for x in live.seen(c, lo=lo, hi=hi)])
 
 
 def cmd_strings(c, a, say):
@@ -642,6 +652,50 @@ def cmd_same(c, a, say):
     return 0
 
 
+def cmd_watch(c, a, say):
+    if live.OPEN:
+        raise Fail("a watch is already open. Read it with `watched`, or end it with `watched --stop`")
+    w = live.Watch(c, a.functions, a.writes, a.size, a.script, a.samples, a.did_that, a.pid, a.program, live.words(a.argv))
+    say(("started" if w.started else "joined") + f" process {w.pid}" + (f"; what it prints goes to {w.log}" if w.log else ""))
+    try:
+        t = time.time()
+        while time.time() - t < a.seconds and not w.gone:
+            w.take()
+            time.sleep(0.2)
+        w.read(say)
+        if a.keep and not w.gone:
+            live.OPEN.append(w)
+            say("still watching. Let the person use the program, then ask `watched`. End it with `watched --stop`")
+            return
+        if a.did_that and not w.gone:
+            print("\n".join(say.lines) + "\nDo it now, then press Enter.", file=sys.stderr, flush=True)
+            sys.stdin.readline()
+            w.read(say)
+    except KeyboardInterrupt:
+        w.read(say)
+    finally:
+        if w not in live.OPEN:
+            w.ending(say)
+    say(live.ASIDE)
+
+
+def cmd_watched(c, a, say):
+    if not live.OPEN:
+        raise Fail("no watch is open. `watch ... --keep` leaves one open while an agent is connected")
+    w = live.OPEN[0]
+    w.read(say)
+    if a.stop or w.gone:
+        live.OPEN.clear()
+        w.ending(say)
+
+
+def cmd_programs(c, a, say):
+    r = live.programs(a.text or "")
+    for pid, n in r:
+        say(f"  {pid:8}  {n}")
+    say(f"{len(r)} running program(s). Names come from the computer and prove nothing about what a program is")
+
+
 def _versions(c, a, say):
     o = Session(c.project, a.new)
     m, gone, new = versions.match(c, o)
@@ -776,7 +830,7 @@ def cmd_name(c, a, say):
     say(f"{r:X} = {a.name}" + (f"  (was {old['name']})" if old else ""))
 
 
-ASK = {"z": cmd_z, "functions": cmd_functions, "status": cmd_status, "at": cmd_at, "asm": cmd_asm, "dec": cmd_dec, "xrefs": cmd_xrefs, "callers": cmd_callers, "callees": cmd_callees, "strings": cmd_strings,
+ASK = {"watch": cmd_watch, "watched": cmd_watched, "programs": cmd_programs, "z": cmd_z, "functions": cmd_functions, "status": cmd_status, "at": cmd_at, "asm": cmd_asm, "dec": cmd_dec, "xrefs": cmd_xrefs, "callers": cmd_callers, "callees": cmd_callees, "strings": cmd_strings,
        "imports": cmd_imports, "bytes": cmd_bytes, "path": cmd_path, "find": cmd_find, "run": cmd_run, "notes": cmd_notes, "audit": cmd_audit, "claim": cmd_claim,
        "check": cmd_check, "draft": cmd_draft, "same": cmd_same, "diff": cmd_diff, "port": cmd_port, "selftest": cmd_selftest, "name": cmd_name}
 QUIET = {"port", "status", "selftest", "name", "check", "claim", "audit", "notes"}
@@ -807,7 +861,7 @@ def parser():
     add("fetch", (("--archive",), {"help": "use a release archive you already downloaded"}))
     add("init", pos("program"), (("--name",), {}))
     add("add", pos("program"), (("--name",), {}))
-    add("config", pos("what", choices=["notes", "source"]), pos("dir"))
+    add("config", pos("what", choices=["notes", "source", "live"]), pos("dir"))
     add("status")
     add("at", ad)
     add("dec", pos("address", nargs="+"), num("--max", d=600), flag("--raw"))
@@ -834,6 +888,10 @@ def parser():
     add("name", ad, pos("name", nargs="?"), (("--why",), {}))
     add("show", pos("id"))
     add("z", pos("zcmd"), pos("args", nargs=argparse.REMAINDER))
+    add("watch", pos("functions", nargs="*"), (("--writes",), {}), num("--size", d=4), (("--script",), {}), flag("--did-that"), (("--pid",), {"type": int}), (("--program",), {}), (("--with",), {"dest": "argv"}),
+        num("--seconds", d=10), num("--samples", d=5), flag("--keep"))
+    add("watched", flag("--stop"))
+    add("programs", pos("text", nargs="?"))
     add("mcp")
     return p
 
@@ -866,6 +924,11 @@ def execute(argv):
             c = Session(pr, n)
             say(f"added '{n}': {c.img.name}, SHA-256 {c.cfg['sha256']}")
             return cmd_selftest(c, argparse.Namespace(sample=25, seed=1), say), "\n".join(say.lines)
+        if a.cmd == "config" and a.what == "live":
+            if a.dir not in ("on", "off"):
+                raise Fail("write it as: config live on   (or: off)")
+            live.allow(Project.find(), a.dir == "on")
+            return 0, "agents may " + ("now start and join any program on this computer from this project. They act with your rights. Switch it off with: config live off" if a.dir == "on" else "not watch programs from this project")
         if a.cmd == "config":
             pr = Project.find()
             d = os.path.relpath(os.path.abspath(a.dir), pr.root).replace("\\", "/")

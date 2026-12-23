@@ -16,7 +16,8 @@ keywords = ["reverse-engineering", "decompiler", "disassembler", "pe", "elf", "a
 classifiers = ["Environment :: Console", "Topic :: Software Development :: Disassemblers", "Programming Language :: Python :: 3"]
 
 [project.optional-dependencies]
-test = ["pytest>=8", "ziglang>=0.15", "pythonnet>=3"]
+live = ["frida>=17.6,<18"]
+test = ["pytest>=8", "ziglang>=0.15", "pythonnet>=3", "frida>=17.6,<18"]
 
 [project.scripts]
 recompadre = "recompadre.cli:main"
@@ -32,3 +33,6 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.setuptools.package-data]
+recompadre = ["live.js"]

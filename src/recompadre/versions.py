@@ -1,5 +1,6 @@
 """Matches functions between two versions of a program, or between a program and your rewrite of it."""
 import hashlib
+import itertools
 import random
 import re
 
@@ -107,6 +108,15 @@ def inputs(kinds, runs, seed):
         yield row
 
 
+def real(s, r, kinds):
+    """inputs a watch saw this function get. Pointers are useless later, so only whole-number arguments count"""
+    from .live import saved
+    if all(re.fullmatch(r"i\d+", k) for k in kinds):
+        for args, _ in saved(s)["samples"].get(f"{r:X}", []):
+            if len(args) >= len(kinds):
+                yield [f"{v & ((1 << int(k[1:])) - 1):#x}" for v, k in zip(args, kinds)]
+
+
 def outcome(s, r, args, width):
     """what a caller can observe: the return value and every byte written outside the stack"""
     j = s.emulate(r, args)
@@ -126,7 +136,7 @@ def outcome(s, r, args, width):
 def compare(a, fa, b, fb, kinds, width, runs, seed):
     """(number of equal runs, [(args, result a, result b)], [reasons a run could not be judged])"""
     same, diff, skip = 0, [], {}
-    for row in inputs(kinds, runs, seed):
+    for row in itertools.chain(real(a, fa, kinds), inputs(kinds, runs, seed)):
         x, why = outcome(a, fa, row, width)
         y, why2 = outcome(b, fb, row, width)
         if x is None or y is None:
@@ -146,7 +156,7 @@ def compare(a, fa, b, fb, kinds, width, runs, seed):
 
 def draft(s, start):
     """claims about a function that the bytes prove, ready to paste into a note"""
-    from . import claims
+    from . import claims, live
     f = s.fn(start)
     if not f or f[0] != start:
         raise Fail(f"{start:X} is not the start of a function")
@@ -169,4 +179,9 @@ def draft(s, start):
                 q = sorted({x[1] for x in s.refs(t) if x[2] in (5, 6)} | {x[1] for x in s.ix.covering(t) if x[2] in (5, 6)})
                 if 0 < len(q) <= 6 and any(lo <= x < hi for lo, hi in s.ix.parts(start) for x in q):
                     out.append(f"writes {t:X} = " + " ".join(f"{x:X}" for x in q))
-    return [c for c in out if claims.check(s, c)[0] == claims.TRUE]
+    lo, hi = f[0], f[1]
+    out += [f"seen {start:X} -> {s.nm(b) if isinstance(b, int) and s.nm(b) and s.addr_ok(s.nm(b), b) else format(b, 'X') if isinstance(b, int) else b}" for _, b, *_ in live.seen(s, lo=lo, hi=hi)]
+    for args, ret in live.saved(s)["samples"].get(f"{start:X}", [])[:3]:
+        if all(v < 1 << 32 for v in args):                       # the emulator has to agree before this is offered
+            out.append(f"emulate {start:X}({', '.join(map(str, args))}) = {ret & 0xFFFFFFFF}")
+    return [c for c in dict.fromkeys(out) if claims.check(s, c)[0] == claims.TRUE]

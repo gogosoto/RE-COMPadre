@@ -183,7 +183,8 @@
           "specify": true,
           "trackerOpen": {
             "skipped": "no tracker"
-          }
+          },
+          "planShown": true
         }
       },
       {

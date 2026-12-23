@@ -3,10 +3,10 @@ import os, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
-def build(out, *flags, target="x86_64-windows-gnu"):
+def build(out, *flags, target="x86_64-windows-gnu", source="known.c"):
     extra = ["-fPIC", "-rdynamic"] if "linux" in target else []
     subprocess.run([sys.executable, "-m", "ziglang", "cc", "-target", target, "-O2", *(["-mavx2"] if "x86" in target else ["-DPLAIN"]), "-s", *extra, *flags,
-                    "-o", out, os.path.join(HERE, "known.c")], check=True)
+                    "-o", out, os.path.join(HERE, source)], check=True)
     return out
 
 

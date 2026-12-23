@@ -284,7 +284,9 @@ def test_a_program_swept_ahead_gives_the_same_answers(s, tmp_path):
     assert z.callees(f) == s.z.callees(f)
 
 
-def test_every_mcp_tool_builds_a_valid_command():
+def test_every_mcp_tool_builds_a_valid_command(monkeypatch):
+    monkeypatch.setattr(mcp.live, "allowed", lambda p: True)
+    monkeypatch.setattr(mcp.Project, "find", staticmethod(lambda: None))
     sample = {"string": "1", "integer": 3, "boolean": True, "array": ["1"]}
     for n, (_, props, _, _) in mcp.TOOLS.items():
         args = {k: (v["enum"][0] if "enum" in v else sample[v["type"]]) for k, v in props.items()}

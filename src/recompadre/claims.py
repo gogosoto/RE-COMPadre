@@ -25,7 +25,8 @@ bytes ADDR = HEX              the file holds these bytes at ADDR
 import ADDR = NAME            the import slot or thunk at ADDR is NAME
 text ADDR = "..."             this string is at ADDR
 emulate FUNC(1, 2) = VALUE    emulated with these arguments, FUNC returns VALUE
-same FUNC(i32, i32) = target:FUNC   both behave alike on 100 inputs (a rewrite against the original)"""
+same FUNC(i32, i32) = target:FUNC   both behave alike on 100 inputs (a rewrite against the original)
+seen FUNC -> FUNC              a watch saw this call happen while the program ran"""
 
 
 def _sites(s, txt):
@@ -102,6 +103,21 @@ def _same_code(s, rest):
     return TRUE, f"{n} inputs gave the same 32-bit result and the same writes. Strong evidence, not proof"
 
 
+def _seen(s, rest):
+    from . import live
+    a, arrow, b = rest.partition("->")
+    if not arrow:
+        return BAD, "write it as: seen FUNC or SITE -> FUNC"
+    r, f = s.addr(a), s.fn(s.addr(a))
+    lo, hi = (r, f[1]) if f and f[0] == r else (r, r + 1)
+    to = b.strip()
+    want = {to} if "!" in to else s.same(s.addr(to)) | {s.addr(to)}
+    got = [x for x in live.seen(s, lo=lo, hi=hi) if x[1] in want]
+    if got:
+        return TRUE, f"seen live {sum(x[2] for x in got):,} time(s), last on {max(x[3] for x in got)}"
+    return UNKNOWN, "no recorded watch saw it. That does not mean it never happens"
+
+
 def check(s, text):
     """(verdict, explanation)"""
     kind, _, rest = text.strip().partition(" ")
@@ -112,6 +128,8 @@ def check(s, text):
             return _emulate(s, rest)
         if kind == "same":
             return _same_code(s, rest)
+        if kind == "seen":
+            return _seen(s, rest)
         a, eq, b = rest.partition("=")
         if kind not in ("callers", "writes", "reads", "function", "returns", "bytes", "import", "text"):
             return BAD, f"unknown claim '{kind}'"

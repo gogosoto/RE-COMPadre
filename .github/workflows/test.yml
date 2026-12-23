@@ -1,7 +1,7 @@
 name: test
 on:
   push:
-    branches: [main]
+    branches: [main, "try/**"]
   pull_request:
 permissions:
   contents: read
@@ -28,4 +28,4 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: python -m pip install -e .[test] -c tests/constraints.txt
       - run: recompadre fetch
-      - run: python -m pytest -q
+      - run: python -m pytest -q -rs --durations=5
