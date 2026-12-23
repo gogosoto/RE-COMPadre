@@ -44,7 +44,9 @@ RE-COMPadre is the whole of `init`, self-test included. Ghidra is the "Total Tim
 | bash | 3.98 + 0.12 s | 82.0 s | 0.11 s | 0.02 s |
 | SDL2.dll 2.32.10 | 4.31 + 0.36 s | 88.8 s | 0.11 s | 0.02 s |
 | rg.exe 14.1.0 | 11.89 + 0.48 s | 150.5 s | 0.19 s | 0.01 s |
-| esbuild.exe 0.28.2 | 17.24 + 0.21 s | not finished in 330 s, its default limit | 0.31 s | |
+| esbuild.exe 0.28.2 | 17.24 + 0.21 s | 354.6 s | 0.31 s | 0.02 s |
+
+For esbuild.exe, REA stopped at its default limit of 330 s on a quiet machine. The 354.6 s is from a second run with the limit raised, while our tests were also running for part of the time, so the true figure is somewhere between the two.
 
 The capstone.dll row in the main README comes from an earlier run (96.6 s for REA). Two later runs, on a copy with one extra byte so nothing was cached, took 84.7 s each. That is also how we know REA repeats the analysis by default. `REA_GHIDRA_CHECKPOINT_DIR` turns saving on, and `REA_GHIDRA_STARTUP_TIMEOUT_MS` raises the time limit.
 

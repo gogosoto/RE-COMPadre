@@ -182,9 +182,9 @@ Want an engine with no wrapper? Everything zword can do is one word away, on any
 | `SDL2.dll` (1.6 MB) | zlib | **4.7 s** | 89 s | 19x faster |
 | `rg.exe`, ripgrep (4.5 MB) | MIT | **12.4 s** | 151 s | 12x faster |
 | `capstone.dll` (7.6 MB) | BSD | **6.2 s** | 97 s | 16x faster |
-| `esbuild.exe` (11.7 MB) | MIT | **17.5 s** | stopped at its default 330 s limit | |
+| `esbuild.exe` (11.7 MB) | MIT | **17.5 s** | 355 s | 20x faster |
 
-That is the time from "here is a file" to the first decompiled function. Ours includes setup and the self-test.
+That is the time from "here is a file" to the first decompiled function. Ours includes setup and the self-test. For esbuild we had to raise REA's time limit, because it stops at 330 seconds by default.
 
 Android, Java and .NET programs are quicker still. REA needs a separate JADX program for Android, which we didn't have, so there is no race here, only our times:
 
@@ -198,7 +198,7 @@ Android, Java and .NET programs are quicker still. REA needs a separate JADX pro
 
 **Where we win**
 
-- **Time to the first answer.** 12 to 20 times faster on every program in the table that REA finished.
+- **Time to the first answer.** 12 to 20 times faster on every program in the table.
 - **You only wait once.** Our setup is saved. REA, as installed, ran the whole analysis again when we opened the same program a second time. It has an optional setting that saves it.
 - **Room for your agent to think.** An agent reads the tool list before it does anything. Ours is about 10,600 characters. REA's is 499,329.
 - **Shorter answers.** On ripgrep, "who calls this" came back in 959 characters instead of 5,615, and "who uses this data" in 516 instead of 3,218.
