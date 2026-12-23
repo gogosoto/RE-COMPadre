@@ -9,7 +9,7 @@
     "type": "cli"
   },
   "stack": {
-    "status": "proposed",
+    "status": "final",
     "items": {
       "language": "Python 3.10+",
       "framework": "standard library command line and MCP server",
@@ -30,7 +30,8 @@
     "init": "pending",
     "toolkit": "pending",
     "agents": "pending",
-    "finalize": "pending"
+    "finalize": "pending",
+    "adapt": "ran"
   },
   "decisions": [
     {
@@ -74,6 +75,24 @@
       "question": "Where does it run?",
       "answer": "On the user's own computer. Nothing to host.",
       "date": "2026-12-23"
+    },
+    {
+      "stage": "adapt",
+      "question": "Who works through AQUA here?",
+      "answer": "Just the owner.",
+      "date": "2026-12-23"
+    },
+    {
+      "stage": "adapt",
+      "question": "App start result",
+      "answer": "`recompadre fetch` installed zword 0.2.4 with its fingerprint verified; 117 tests passed in 92 s.",
+      "date": "2026-12-23"
+    },
+    {
+      "stage": "adapt",
+      "question": "Secret scan",
+      "answer": "env-scan found none in tracked files. History was not scanned: gitleaks is not installed.",
+      "date": "2026-12-23"
     }
   ],
   "features": {
@@ -84,5 +103,54 @@
     },
     "queue": [],
     "history": []
+  },
+  "deploy": {
+    "containerized": false,
+    "target": "none: runs on the user's computer",
+    "environments": [
+      "local"
+    ],
+    "secretNames": []
+  },
+  "git": {
+    "remote": "origin",
+    "defaultBranch": "main",
+    "landing": "direct",
+    "conventions": "Plain English commit subject, one line. No sign-off, changesets or PR template found."
+  },
+  "commands": {
+    "install": "python -m pip install -e .[test]",
+    "dev": "",
+    "build": "",
+    "lint": "",
+    "typecheck": "",
+    "unit": "python -m pytest -q",
+    "smoke": "",
+    "e2e": "",
+    "audit": "",
+    "contract": "",
+    "e2eScoped": "",
+    "visual": "",
+    "boundaries": ""
+  },
+  "checks": {
+    "install": "pass",
+    "dev": "not run: not set up",
+    "build": "not run: not set up",
+    "lint": "not run: not set up",
+    "typecheck": "not run: not set up",
+    "unit": "pass",
+    "smoke": "not run: not set up",
+    "e2e": "not run: not set up",
+    "audit": "not run: not set up"
+  },
+  "checkEnv": {
+    "CI": "true"
+  },
+  "adapt": {
+    "date": "2026-12-23",
+    "branch": "aqua/adapt",
+    "who": "me",
+    "import": ""
   }
 }
