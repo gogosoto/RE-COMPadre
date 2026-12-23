@@ -23,7 +23,7 @@ Time: RE-COMPadre is the whole of `init`, self-test included. Ghidra is the "Tot
 | Program | RE-COMPadre | Ghidra |
 | --- | ---: | ---: |
 | capstone.dll | 5.6 s | 90 s |
-| OpenBLAS | 19.3 s | 429 s |
+| OpenBLAS | 19.3 s | 375 s |
 
 SHA-256: capstone.dll `76958e18380023a68fd1714fa2e01c594cc6db1955a07ad6937b66e66dc5d6c3` (from the capstone 5.0.9 Windows wheel), OpenBLAS `860d95b1c38e637ce4509f5fa24fbf2a98ba8696f9f3d28bf184bee74ad9a325` (from the numpy 2.3.4 Windows wheel).
 

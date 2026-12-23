@@ -130,7 +130,7 @@ We measured references: every instruction that names a data address directly. Th
 | Time until you can ask questions | RE-COMPadre, self-test included | Ghidra 12.2, default analysis |
 | --- | ---: | ---: |
 | capstone.dll | 6 s | 90 s |
-| OpenBLAS | 19 s | 429 s |
+| OpenBLAS | 19 s | 375 s |
 
 So Ghidra is excellent at finding references, and we barely beat it there. It also does more during its analysis, such as working out types. What you get here is speed, answers that carry their own warnings, and claims. Run it yourself: [`benchmarks/`](benchmarks).
 
