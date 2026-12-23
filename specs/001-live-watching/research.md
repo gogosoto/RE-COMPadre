@@ -15,3 +15,9 @@ All of this was tried on Linux on 2026-12-23, with small programs and `bash`.
 | Where the switch lives | In the user's own cache folder, per project path | A downloaded project cannot bring it along | `recompadre.json`, `.recompadre/` |
 
 **Known risk**: joining puts code into the program. One build of Python 3.13 crashed when joined. `/usr/bin/python3`, `node`, `perl` and `bash` did not.
+
+**Big programs**: Node.js has 79,389 functions that can be counted. Arming them in batches of 2,000 takes 18 s. Dropping them takes about 105 s, because Frida's cost grows with the square of their number, so it happens in the background and the number is capped at 80,000.
+
+**Last moments**: a program that ends quickly takes its counters with it. Frida calls the script's `dispose` before the program ends, and the counters are sent from there.
+
+**Threads**: listing threads again and again while a watchpoint fires froze the program. New threads are announced instead.

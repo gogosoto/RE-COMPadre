@@ -12,7 +12,7 @@ One new module starts or joins a program through Frida, collects counts, samples
 
 **Primary Dependencies**: Frida 17, optional (`recompadre[live]`)
 
-**Storage**: `.recompadre/<fingerprint>/live.json` per program file; the switch in the user's cache folder
+**Storage**: the user's cache folder, by program fingerprint, never the project; the switch too
 
 **Testing**: pytest with programs built by zig, on Windows and Linux in CI
 

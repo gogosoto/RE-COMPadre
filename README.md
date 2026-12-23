@@ -35,7 +35,7 @@ That is a whole Android app opened, searched and self-tested in about half a sec
 
 ## Get started
 
-You need Python 3.10 or newer. The program you study never runs, so it doesn't matter which system it was made for.
+You need Python 3.10 or newer. Nothing you study runs unless you ask to watch it, so it doesn't matter which system it was made for.
 
 ```bash
 pip install git+https://github.com/gogosoto/RE-COMPadre
@@ -155,6 +155,44 @@ $ recompadre same mix rewrite:mix_bad -a i32,i32 --returns i32
 
 Both versions run in an emulator on many inputs, including the nasty ones. In our tests it caught a planted bug that only shows up when a number is 0x80000000 or more.
 
+## The Stakeout
+
+Some secrets only come out when the program is running. This part is optional, and it is built on [Frida](https://frida.re):
+
+```bash
+pip install frida
+recompadre watch DrawHealthBar            # what went in, what came out, and who called it
+recompadre watch --writes 14030           # which code changes this value?
+recompadre watch --did-that               # do one thing, and see which functions did it
+recompadre watch 12D0 --pid 4242          # join a program that is already open
+recompadre watch --script mine.js         # run your own Frida script inside it
+```
+
+**What did that?** We let `bash` do ordinary things for a moment, then ran `echo $((6*7))`. Out of 2,225 functions, 17 ran only for that command:
+
+```console
+17 function(s) ran now and not in the quiet moment, rarest first:
+  65040 evalexp  1 time(s)
+  70290 extract_command_subst  1 time(s)
+  75C40 expand_arith_string  1 time(s)
+  64030  1 time(s)
+  ...
+```
+
+Then we watched the nameless `64030`, and there was the answer: `(0x7f1ca70d0b18) = 42`.
+
+**What it learns stays learned.** Calls that go through a table can't be followed in the file alone. Once they are seen live, `callers` lists them under their own heading, your notes can claim them (`claim: seen dispatch -> add_score`), and The Duel tries the real inputs first. The running code is also compared with the file, so you are warned if something patched or unpacked it.
+
+**House rules**
+
+- **Agents are locked out** until you type `recompadre config live on` for a project. After that, an agent can start and join any program on your computer, with your rights. A project you downloaded can't switch it on for you.
+- **We never close your program.** When watching ends, it is let go and keeps running.
+- **Joining puts code into the program.** Rarely, that crashes one: a build of Python 3.13 did in our tests, and `bash`, Node.js and Perl did not. Save your work first.
+- **If a program refuses to be watched, we stop.** We don't hide from anti-cheat or copy protection.
+- **"Ran 0 times" is not "never runs".** It means not in this time.
+- Big programs take longer. Node.js has 79,389 functions we could count, and getting ready took 18 seconds. Letting go took under two minutes in the background.
+- It works on 64-bit programs for the computer you are on, `.exe` or Linux. Phones, Java and .NET are not covered yet.
+
 ## What it can open
 
 | Program | Decompile | Search and callers | Checked by two readers |
@@ -203,7 +241,7 @@ Android, Java and .NET programs are quicker still. REA needs a separate JADX pro
 - **Room for your agent to think.** An agent reads the tool list before it does anything. Ours is about 10,600 characters. REA's is 499,329.
 - **Shorter answers.** On ripgrep, "who calls this" came back in 959 characters instead of 5,615, and "who uses this data" in 516 instead of 3,218.
 - **No decompiler to install.** `recompadre fetch` gets ours. REA needs Hopper, Ghidra, IDA or Kuna, and JADX for Android.
-- **Notes that get checked, and rewrites that get tested.** We didn't find either in REA.
+- **Notes that get checked, rewrites that get tested, and "What did that?"** We didn't find any of them in REA.
 
 **Too close to matter**
 
@@ -211,7 +249,7 @@ Android, Java and .NET programs are quicker still. REA needs a separate JADX pro
 
 **Where REA wins**
 
-- It can watch a program while it runs. We never run anything.
+- It can watch phones and other devices, record the files and network a program uses, and drive full debuggers. We can't yet.
 - It covers JavaScript apps and websites.
 - Ghidra works out more types and parameters during that long wait.
 
@@ -248,6 +286,7 @@ Run it all yourself: [`benchmarks/`](benchmarks).
 | `run FUNC ARGS` | emulate one function |
 | `notes ADDR` | what your notes already say about it |
 | `audit` | what the program needs from outside, and what you have covered |
+| `watch`, `programs` | see it run (needs Frida); `programs` lists what is running |
 | `z COMMAND FILE` | any zword command, on any file |
 
 | Prove and keep | |
@@ -262,8 +301,9 @@ Run it all yourself: [`benchmarks/`](benchmarks).
 | `show E-...` | reprint an earlier answer |
 | `add FILE --name N`, then `-t N` | more programs in one project |
 | `config notes DIR`, `config source DIR` | where your notes and your own code are |
+| `config live on` or `off` | may AI agents watch programs from this project? |
 
-`asm`, `path`, `at`, `find`, `bytes`, `run`, `same`, `diff`, `port`, `name` and `audit` work on native code by address. `recompadre.json` holds fingerprints and names, and is safe to commit. `.recompadre/` is a local cache.
+`asm`, `path`, `at`, `find`, `bytes`, `run`, `same`, `diff`, `port`, `name`, `audit` and `watch` work on native code by address or name. `recompadre.json` holds fingerprints and names, and is safe to commit. `.recompadre/` is a local cache.
 
 ## Why so strict?
 
@@ -278,7 +318,7 @@ Run it all yourself: [`benchmarks/`](benchmarks).
 - Virtual calls, reflection and calls made through memory can't all be followed. They are counted or named as a limit, not guessed.
 - Two readers agreeing is strong evidence, not proof. They read the same bytes.
 - Emulation uses one engine and stops at instructions it can't model.
-- This is version 0.2. Expect rough edges, and please [report them](https://github.com/gogosoto/RE-COMPadre/issues).
+- This is version 0.3. Expect rough edges, and please [report them](https://github.com/gogosoto/RE-COMPadre/issues).
 
 ## Use it legally
 

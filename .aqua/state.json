@@ -162,31 +162,12 @@
     }
   ],
   "features": {
-    "largeSinceE2E": 0,
+    "largeSinceE2E": 1,
     "lastE2E": {
       "date": "",
       "result": ""
     },
     "queue": [
-      {
-        "id": "live-watching",
-        "title": "Watch programs while they run",
-        "size": "large",
-        "weight": "T2",
-        "spec": "specs/001-live-watching",
-        "branch": "main",
-        "base": "733b70c799d9314e0a93f58cfee795924d1fcc3f",
-        "screens": [],
-        "steps": {
-          "research": true,
-          "questions": true,
-          "specify": true,
-          "trackerOpen": {
-            "skipped": "no tracker"
-          },
-          "planShown": true
-        }
-      },
       {
         "id": "javascript-apps-and-websites",
         "title": "JavaScript apps and websites",
@@ -290,6 +271,35 @@
         "screens": [],
         "steps": {},
         "date": "2026-12-23"
+      },
+      {
+        "id": "live-watching",
+        "title": "Watch programs while they run",
+        "size": "large",
+        "weight": "T2",
+        "spec": "specs/001-live-watching",
+        "branch": "main",
+        "pr": "",
+        "tracker": "",
+        "tests": {
+          "unit": "pass",
+          "smoke": "pass",
+          "e2e": "not set up"
+        },
+        "screens": [],
+        "steps": {
+          "research": true,
+          "questions": true,
+          "specify": true,
+          "trackerOpen": {
+            "skipped": "no tracker"
+          },
+          "planShown": true,
+          "securityGate": true,
+          "excessReview": true,
+          "tests": true
+        },
+        "date": "2026-12-23"
       }
     ]
   },
@@ -345,5 +355,15 @@
   "structure": {
     "mode": "off",
     "reason": "The project is small and already has a clear layout."
+  },
+  "security": {
+    "last": {
+      "date": "2026-12-23",
+      "method": 1,
+      "scope": "live-watching",
+      "result": "passed",
+      "verifier": "none needed",
+      "tools": []
+    }
   }
 }
