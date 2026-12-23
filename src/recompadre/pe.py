@@ -7,15 +7,15 @@ import struct
 
 from .util import Fail, clean
 
-EXEC = 0x20000000
+EXEC, WRITABLE = 0x20000000, 0x80000000
 
 
 class Section:
-    __slots__ = ("name", "rva", "vsize", "raw", "rawsize", "exec")
+    __slots__ = ("name", "rva", "vsize", "raw", "rawsize", "exec", "write")
 
     def __init__(self, name, rva, vsize, raw, rawsize, flags):
         self.name, self.rva, self.vsize, self.raw, self.rawsize = name, rva, vsize, raw, rawsize
-        self.exec = bool(flags & EXEC)
+        self.exec, self.write = bool(flags & EXEC), bool(flags & WRITABLE)
 
     @property
     def end(self):
@@ -31,6 +31,9 @@ def sha256(path):
 
 
 class Image:
+    kind = "Windows"
+    survives = frozenset(("rbx", "rbp", "rsi", "rdi", "r12", "r13", "r14", "r15"))    # registers a call must leave alone
+    vector_saved = frozenset(range(6, 16))
     def __init__(self, path):
         self.path = path
         self.name = os.path.basename(path)

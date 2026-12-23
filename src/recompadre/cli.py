@@ -9,11 +9,12 @@ import os
 import random
 import re
 import struct
+import subprocess
 import sys
 import time
 
-from . import __version__, claims, zword
-from .index import CALL, CALLSLOT, CODE_KINDS, KINDS, LEA, IMM, PTR, READ, REL, RW, WRITE, decoder
+from . import __version__, claims, plain, versions, zword
+from .index import CALL, CALLSLOT, CODE_KINDS, KINDS, LEA, IMM, PTR, READ, REL, RW, TABLE, VIA, WRITE
 from .project import PROVIDED, Project
 from .session import Session
 from .util import Fail, atomic, short
@@ -24,14 +25,15 @@ start
   init PROGRAM             start a project here and run the self-test
   add PROGRAM --name N     add another program or DLL
   config notes|source DIR  tell it where your notes or your own source code are
-ask
-  dec ADDR...              decompile; AVX shown as real instructions; calls cross-checked
+ask   (ADDR is an address or a name; for Android, Java and .NET use names such as Class::method)
+  dec ADDR...              decompile; AVX translated to C (--raw shows the instructions); calls cross-checked
   asm ADDR | LO-HI         raw instructions  (-n N, -b shows bytes)
   xrefs ADDR               everything that reads, writes, calls or points at ADDR
   callers / callees ADDR   call sites with return addresses
   at ADDR                  what is this address
   path FROM TO             shortest call path  (--indirect)
   strings TEXT             find text and its users  (-i, --regex)
+  functions [TEXT]         named functions or methods
   imports [TEXT]           imports with slot, thunk and use count
   bytes ADDR [LEN]         -t hex|u8|u16|u32|u64|f32|f64|ptr|guid
   find "48 8B ?? 05"       byte pattern
@@ -41,9 +43,16 @@ ask
 prove
   claim TEXT               check one claim, e.g. claim "calls 1040 -> Sleep"
   check [PATH...]          check every claim in your notes; exit 1 if any is false
+  draft ADDR               write the provable claims about a function, ready for your notes
+  same FUNC T:FUNC -a i32,i32   does your rewrite (target T) behave like the original?
   selftest                 cross-check both engines on random functions
+any file (zword alone, no second engine)
+  z CMD FILE ...           run a zword command on any file it reads: Linux, macOS, Android, Java, .NET, WebAssembly...
+  z CMD ...                or on this project's program; write RVAs as @12D0. `z help` lists the commands
 keep
   name ADDR NAME --why W   save a name
+  diff NEW                 which functions changed between this target and target NEW
+  port NEW                 carry saved names over to target NEW
   show E-xxxxxxxx          reprint an earlier answer
   status                   engines, sizes, self-test state
 agents
@@ -76,11 +85,11 @@ def prior(c, say, lo, hi=None, limit=8):
 
 
 def show(c, say, rows, limit, target=False):
-    for i, (t, site, k, w) in enumerate(rows):
+    for i, (t, site, k, w, fl) in enumerate(rows):
         if i >= limit:
             say(f"  ... {len(rows) - limit} more (total {len(rows)}); use --limit {len(rows)}")
             return
-        kind = KINDS[k] + (f"/{w}b" if w and k in (READ, WRITE, RW, REL) else "")
+        kind = KINDS[k] + (f"/{w}b" if w and k in (READ, WRITE, RW, REL) else "") + (" via register" if fl & VIA else "") + (" [indexed]" if fl & TABLE else "")
         to = f" -> {t:X}" if target else ""
         if k == PTR:
             say(f"  {site:X}  {kind}{to}  in {c.img.where(site)}" + (f" {c.nm(site)}" if c.nm(site) else ""))
@@ -177,7 +186,10 @@ def cmd_dec(c, a, say):
             continue
         if not c.img.is_code(r):
             raise Fail(f"{r:X} is data ({c.img.where(r)}), not code. Use `bytes` or `xrefs`.")
-        d = c.decompile(r)
+        f = c.fn(r)
+        if f:
+            c.z.prefetch(f[0])
+        d = c.decompile(r, a.raw)
         f, start, j = d["func"], d["start"], d["answer"]
         say(f"{c.label(start)}  (full {c.base + start:X})" + (f"  {f[0]:X}-{f[1]:X}; {f[2]}" if f else "  NO KNOWN FUNCTION START: treat as unproved"))
         if r != start:
@@ -191,7 +203,7 @@ def cmd_dec(c, a, say):
         if d["zstart"] != start:
             warn.append(f"zword decompiled from {d['zstart']:X}, the raw index says {start:X}")
         if d["vec"]:
-            warn.append(f"{d['vec']} instruction(s) zword cannot model are shown as `asm {{ }}`: exact, but their effect is NOT carried into the C around them"
+            warn.append(f"{d['vec']} instruction(s) zword cannot model were translated by RE-COMPadre (v0 to v31 are the vector registers). zword does NOT carry their results into the C around them"
                         + (f"; {d['logic']} of them feed logic (!!), so verify those branches and values with `asm`" if d["logic"] else ""))
         elif j.get("graph", {}).get("status") not in (None, "complete"):
             warn.append("zword could not follow every branch (usually an indirect call or jump table); check them with `asm`")
@@ -258,8 +270,8 @@ def cmd_xrefs(c, a, say):
         near = [x for x in c.ix.to(max(s.rva, r - 0x400), r) if x[2] in (LEA, IMM, PTR)]
         if near:
             b = max(x[0] for x in near)
-            say(f"NOT LISTED: access through a pointer. The nearest address taken below is {c.label(b)} (this is +{r - b:X}), taken {sum(x[0] == b for x in near)} time(s): xrefs {b:X}")
-    say("limits: register calls, virtual calls and pointer arithmetic are not listed. \"None\" means no direct reference, not \"unused\".")
+            say(f"ALSO CHECK: the nearest address taken below is {c.label(b)} (this is +{r - b:X}), taken {sum(x[0] == b for x in near)} time(s): xrefs {b:X}")
+    say("limits: addresses are followed through registers inside a function, not through memory or from one function to another. \"None\" means none found this way, not \"unused\".")
     prior(c, say, r)
 
 
@@ -274,7 +286,7 @@ def cmd_callers(c, a, say):
     say(f"{len(direct)} direct call/jump site(s) in {len({(c.fn(x[1]) or (None,))[0] for x in direct})} function(s):")
     show(c, say, direct, a.limit)
     if loads:
-        say(f"{len(loads)} place(s) load it into a register and call it from there (read on with asm):")
+        say(f"{len(loads)} place(s) load it into a register; the calls made through it are listed above when they could be followed:")
         show(c, say, loads, a.limit)
     if taken:
         say(f"{len(taken)} place(s) take its address, so it can also be called through a pointer:")
@@ -364,6 +376,14 @@ def cmd_strings(c, a, say):
     say(f"{len(seen)} string(s)" + (f", showing {a.limit}" if len(seen) > a.limit else ""))
 
 
+def cmd_functions(c, a, say):
+    t = (a.text or "").lower()
+    rows = [(r, n) for r, n in sorted(c.names.items()) if t in n.lower() and c.img.is_code(r) and r not in c.thunks]
+    for r, n in rows[:a.limit]:
+        say(f"  {r:X}  {n}")
+    say(f"{len(rows)} named function(s)" + (f", showing {a.limit}" if len(rows) > a.limit else "") + f". {len(c.ix.fstart):,} functions in all; most programs ship without names, so use strings to find your way in.")
+
+
 def cmd_imports(c, a, say):
     t = (a.text or "").lower()
     rows = [(r, lib, n) for r, (lib, n) in sorted(c.imports.items()) if t in f"{lib}!{n}".lower() or t in short(n).lower()]
@@ -386,7 +406,7 @@ def cmd_bytes(c, a, say):
     if a.type == "ptr":
         for i in range(0, len(b) - 7, 8):
             v = struct.unpack_from("<Q", b, i)[0]
-            t = v - c.base
+            t = next((x[1] for x in c.ix.out(r + i, r + i + 1) if x[2] == PTR), v - c.base)      # what the loader puts there
             if 0 <= t < c.size:
                 f = c.fn(t)
                 say(f"  +{i:X}  {r + i:X}: -> {c.label(t)}  " + ("function" if f and f[0] == t else c.img.where(t)))
@@ -418,7 +438,7 @@ def cmd_path(c, a, say):
         nxt = []
         for t in level:
             for tt in c.same(t):
-                for _, site, k, _ in c.ix.to(tt):
+                for _, site, k, *_ in c.ix.to(tt):
                     if k in CODE_KINDS or (k == READ and tt in c.imports) or (a.indirect and k in (LEA, IMM)):
                         f = c.fn(site)
                         if f and f[0] not in prev and f[0] not in c.same(t):
@@ -526,7 +546,7 @@ def cmd_audit(c, a, say):
         w.writerow(head)
         w.writerows(data)
         atomic(os.path.join(out, name), b.getvalue())
-    for cls, what in (("outside", "not part of Windows"), ("provided", "normal Windows libraries")):
+    for cls, what in (("outside", f"not part of {c.img.kind}"), ("provided", f"normal {c.img.kind} libraries")):
         q = [r for r in rows if r[0] == cls]
         say(f"  {what}: {len(q)} imports; named in your source {sum(r[6] > 0 for r in q)}, only in notes {sum(not r[6] and r[7] > 0 for r in q)}, in neither {sum(not r[6] and not r[7] for r in q)}")
     say(f"  functions using outside imports: {len(fr)}, never mentioned in your notes: {sum(not r[4] for r in fr)}")
@@ -556,8 +576,9 @@ def cmd_check(c, a, say):
         name = target or c.target
         try:
             if name not in ses:
-                ses[name] = Session(c.project, name)
-            v, why = claims.check(ses[name], text)
+                other = plain.kind_of(c.project.target(name)[1])[0] != "strict"
+                ses[name] = plain.Plain(c.project, name) if other else Session(c.project, name)
+            v, why = plain.claim(ses[name], text) if isinstance(ses[name], plain.Plain) else claims.check(ses[name], text)
         except Fail as e:
             v, why = claims.BAD, str(e)
         n[v] = n.get(v, 0) + 1
@@ -566,6 +587,107 @@ def cmd_check(c, a, say):
             say(f"              {why}")
     say(f"{len(rows)} claim(s): " + (", ".join(f"{k} {v}" for v, k in n.items()) or "none found. Write one as `claim: calls 1040 -> Sleep`"))
     return 1 if n.get(claims.FALSE) or n.get(claims.BAD) else 3 if n.get(claims.UNKNOWN) and a.strict else 0
+
+
+ONE_ENGINE = "ONE ENGINE: this is zword alone. Nothing here was checked against a second engine."
+
+
+def cmd_z(c, a, say):
+    args = [f"{c.base + c.addr(x[1:]):#x}" if x.startswith("@") else x for x in a.args]
+    if a.zcmd in zword.WANTS_PATH:
+        t = zword.direct(a.zcmd, [c.img.path, *args])
+    else:
+        t = c.z.raw(a.zcmd, *args)
+    say(ONE_ENGINE)
+    say(t)
+
+
+def cmd_draft(c, a, say):
+    r = c.addr(a.address)
+    f = c.fn(r)
+    if not f:
+        raise Fail(f"no known function contains {r:X}")
+    tag = "claim" if c.target == c.project.cfg["default"] else f"claim[{c.target}]"
+    say(f"### {c.label(f[0])}\n")
+    for t in versions.draft(c, f[0]):
+        say(f"- `{tag}: {t}`")
+    say("\nEach line was just checked and is TRUE. They say what the code touches, not what it is for: that part is yours.")
+
+
+def cmd_same(c, a, say):
+    t, _, n = a.other.rpartition(":")
+    o = Session(c.project, t) if t else c
+    x, y = c.addr(a.function), o.addr(n)
+    for s, r in ((c, x), (o, y)):
+        f = s.fn(r)
+        if not f or f[0] != r:
+            raise Fail(f"{r:X} is not the start of a function in {s.target}")
+    kinds = [k.strip() for k in (a.args or "").split(",") if k.strip()]
+    for k in kinds:
+        if not re.fullmatch(r"i(8|16|32|64)|buf[1-9]\d{0,3}|-?\d+|0x[0-9a-fA-F]+|(w?str|hex):.*", k):
+            raise Fail(f"'{k}' is not an argument kind. Use i8 i16 i32 i64, buf16 (a 16-byte buffer), or a fixed value such as 5 or str:abc")
+    w = {"void": 0, "i8": 8, "i16": 16, "i32": 32, "i64": 64}[a.returns]
+    n, diff, skip = versions.compare(c, x, o, y, kinds, w, a.runs, a.seed)
+    say(f"{c.target}:{c.label(x)}  against  {o.target}:{o.label(y)}   ({', '.join(kinds) or 'no arguments'}) -> {a.returns}")
+    if diff:
+        say(f"DIFFERENT. {n} runs agreed first; here are {len(diff)} that did not:")
+        for row, p, q in diff:
+            say(f"  ({', '.join(row)})" + (f"  returns {p[0]:#x} / {q[0]:#x}" if p[0] != q[0] else "  same return value") + ("" if p[1:] == q[1:] else "  and different memory written"))
+        return 1
+    for k, v in list(skip.items())[:3]:
+        say(f"  {v} run(s) could not be judged: {k}")
+    if skip or not n:
+        say(f"CANNOT SAY: {n} runs agreed, but some could not be judged")
+        return 3
+    say(f"SAME on all {n} runs: return value, buffers and global writes")
+    say("limits: tested, not proved. Whole-number and buffer arguments only; emulated by one engine; globals are compared by the bytes written, not by address")
+    return 0
+
+
+def _versions(c, a, say):
+    o = Session(c.project, a.new)
+    m, gone, new = versions.match(c, o)
+    ch = {x: y for x, (y, h) in m.items() if "CHANGED" in h}
+    say(f"{c.target} ({len(m) + len(gone):,} functions) -> {o.target} ({len(m) + len(new):,} functions)")
+    say(f"{len(m) - len(ch):,} the same, {len(ch):,} changed, {len(gone):,} only in {c.target}, {len(new):,} only in {o.target}")
+    return o, m, ch, gone, new
+
+
+def cmd_diff(c, a, say):
+    o, m, ch, gone, new = _versions(c, a, say)
+    for title, rows in (("changed", [f"{c.label(x)} -> {o.label(y)}  ({m[x][1]})" for x, y in sorted(ch.items())]), (f"only in {c.target}", [c.label(x) for x in gone]), (f"only in {o.target}", [o.label(x) for x in new])):
+        if rows:
+            say(f"{title}:")
+            for r in rows[:a.limit]:
+                say("  " + r)
+            if len(rows) > a.limit:
+                say(f"  ... {len(rows) - a.limit} more; use --limit")
+    say("limits: matched by code shape, exported names and call order. A heavily rewritten function can show as gone plus new.")
+
+
+def cmd_port(c, a, say):
+    o, m, ch, gone, new = _versions(c, a, say)
+    moved, held = {}, []
+    for r, n in c.saved.items():
+        if r in m and "CHANGED" not in m[r][1]:
+            moved[m[r][0]] = (n, r)
+        else:
+            held.append((r, n, "changed; check it, then name " + f"{m[r][0]:X}" if r in m else "data, not a function start" if not c.fn(r) or c.fn(r)[0] != r else "no match found"))
+    clash = {r for r in moved if r in o.saved and o.saved[r] != moved[r][0]}
+
+    def put(g):
+        t = g["targets"][o.target].setdefault("names", {})
+        for r, (n, old) in moved.items():
+            if r not in clash:
+                t.setdefault(f"{r:x}", {"name": n, "why": f"carried over from {c.target}:{old:X}, {m[old][1]}", "at": time.strftime("%Y-%m-%d")})
+    c.project.save(put)
+    say(f"names carried over: {len(moved) - len(clash)}")
+    for r, (n, old) in sorted(moved.items())[:a.limit]:
+        say(f"  {old:X} -> {r:X}  {n}" + ("  SKIPPED: already named " + o.saved[r] if r in clash else ""))
+    if held:
+        say(f"not carried over: {len(held)}")
+        for r, n, why in held[:a.limit]:
+            say(f"  {r:X} {n}: {why}")
 
 
 def tool_hash(c):
@@ -626,7 +748,7 @@ def cmd_selftest(c, a, say):
     for _ in range(a.sample * 20 if n else 0):
         i = rnd.randrange(n)
         t = c.ix.to_key[i] >> 32
-        if c.ix.to_meta[i] >> 4 in (LEA, READ, WRITE, RW) and not c.img.is_code(t) and c.img.off(t) is not None and t not in pool:
+        if (c.ix.to_meta[i] >> 4) & 15 in (LEA, READ, WRITE, RW) and not c.img.is_code(t) and c.img.off(t) is not None and t not in pool:
             pool.append(t)
             if len(pool) >= a.sample:
                 break
@@ -656,14 +778,14 @@ def cmd_name(c, a, say):
     say(f"{r:X} = {a.name}" + (f"  (was {old['name']})" if old else ""))
 
 
-ASK = {"status": cmd_status, "at": cmd_at, "asm": cmd_asm, "dec": cmd_dec, "xrefs": cmd_xrefs, "callers": cmd_callers, "callees": cmd_callees, "strings": cmd_strings,
+ASK = {"z": cmd_z, "functions": cmd_functions, "status": cmd_status, "at": cmd_at, "asm": cmd_asm, "dec": cmd_dec, "xrefs": cmd_xrefs, "callers": cmd_callers, "callees": cmd_callees, "strings": cmd_strings,
        "imports": cmd_imports, "bytes": cmd_bytes, "path": cmd_path, "find": cmd_find, "run": cmd_run, "notes": cmd_notes, "audit": cmd_audit, "claim": cmd_claim,
-       "check": cmd_check, "selftest": cmd_selftest, "name": cmd_name}
-QUIET = {"status", "selftest", "name", "check", "claim", "audit", "notes"}
+       "check": cmd_check, "draft": cmd_draft, "same": cmd_same, "diff": cmd_diff, "port": cmd_port, "selftest": cmd_selftest, "name": cmd_name}
+QUIET = {"port", "status", "selftest", "name", "check", "claim", "audit", "notes"}
 
 
 def parser():
-    p = argparse.ArgumentParser(prog="recompadre", description="RE-COMPadre: strict reverse engineering for 64-bit Windows programs.", epilog=HELP,
+    p = argparse.ArgumentParser(prog="recompadre", description="RE-COMPadre: strict reverse engineering.", epilog=HELP,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--version", action="version", version=f"RE-COMPadre {__version__} (zword {zword.VERSION})")
     p.add_argument("-t", "--target", help="which program in the project (default: the first one added)")
@@ -689,12 +811,13 @@ def parser():
     add("config", pos("what", choices=["notes", "source"]), pos("dir"))
     add("status")
     add("at", ad)
-    add("dec", pos("address", nargs="+"), num("--max", d=600))
+    add("dec", pos("address", nargs="+"), num("--max", d=600), flag("--raw"))
     add("asm", ad, num("-n", "--count", d=None), flag("-b", "--bytes"), num("--max", d=800))
     for n in ("xrefs", "callers"):
         add(n, ad, num("--limit", d=40))
     add("callees", ad)
     add("strings", pos("text"), flag("-i", "--ignore-case"), flag("--regex"), num("--limit", d=15))
+    add("functions", pos("text", nargs="?"), num("--limit", d=60))
     add("imports", pos("text", nargs="?"), num("--limit", d=40), flag("--full"))
     add("bytes", ad, pos("length", nargs="?", default="64"), (("-t", "--type"), {"default": "hex", "choices": "hex u8 u16 u32 u64 f32 f64 ptr guid".split()}))
     add("path", pos("source"), pos("dest"), num("--depth", d=12), flag("--indirect"))
@@ -704,9 +827,14 @@ def parser():
     add("audit", (("--out",), {}), num("--limit", d=40))
     add("claim", pos("text", nargs="+"))
     add("check", pos("paths", nargs="*"), flag("--all"), flag("--strict"))
+    add("draft", ad)
+    add("same", pos("function"), pos("other"), (("-a", "--args"), {}), (("--returns",), {"default": "i32", "choices": ["void", "i8", "i16", "i32", "i64"]}), num("--runs", d=200), num("--seed", d=1))
+    for n in ("diff", "port"):
+        add(n, pos("new"), num("--limit", d=40))
     add("selftest", num("--sample", d=40), num("--seed", d=1))
     add("name", ad, pos("name", nargs="?"), (("--why",), {}))
     add("show", pos("id"))
+    add("z", pos("zcmd"), pos("args", nargs=argparse.REMAINDER))
     add("mcp")
     return p
 
@@ -728,6 +856,14 @@ def execute(argv):
                 if a.cmd == "init":
                     os.remove(pr.file)
                 raise
+            if plain.kind_of(a.program)[0] != "strict":
+                c = plain.Plain(pr, n)
+                say(f"added '{n}': {c.name}, {c.what}, SHA-256 {c.cfg['sha256']}")
+                plain.run(c, argparse.Namespace(cmd="status"), say)
+                if c.kind in ("dex", "java", "net"):
+                    return plain.run(c, argparse.Namespace(cmd="selftest", sample=25, seed=1), say) or 0, "\n".join(say.lines)
+                say(plain.ONE)
+                return 0, "\n".join(say.lines)
             c = Session(pr, n)
             say(f"added '{n}': {c.img.name}, SHA-256 {c.cfg['sha256']}")
             return cmd_selftest(c, argparse.Namespace(sample=25, seed=1), say), "\n".join(say.lines)
@@ -738,10 +874,24 @@ def execute(argv):
                 raise Fail(f"{a.dir} is not a folder")
             pr.save(lambda g: d in g[a.what] or g[a.what].append(d))
             return 0, f"{a.what}: {', '.join(pr.cfg[a.what])}"
+        if a.cmd == "z" and a.zcmd == "help":
+            return 0, subprocess.run([zword.find(), "--help"], capture_output=True, text=True).stdout
+        if a.cmd == "z" and a.args and os.path.isfile(a.args[0]):
+            return 0, ONE_ENGINE + "\n" + zword.direct(a.zcmd, [os.path.abspath(a.args[0]), *a.args[1:]])
         if a.cmd == "show":
             j = Project.find().evidence(a.id)
             return 0, f"{j['at']}  [{j['target']}]  recompadre {' '.join(j['args'])}\n{j['out']}"
-        c = Session(Project.find(), a.target)
+        pr = Project.find()
+        if plain.kind_of(pr.target(a.target)[1])[0] != "strict":
+            c = plain.Plain(pr, a.target)
+            code = plain.run(c, a, say) or 0
+            if a.cmd != "status":
+                body = "\n".join(say.lines)
+                eid = "E-" + hashlib.sha256("\0".join([c.cfg["sha256"], __version__, *argv, body]).encode()).hexdigest()[:8]
+                pr.log({"id": eid, "at": time.strftime("%Y-%m-%d %H:%M:%S"), "target": c.target, "tool": __version__, "args": argv, "out": body[:200000]})
+                say(f"[{eid}]")
+            return code, "\n".join(say.lines)
+        c = Session(pr, a.target)
         code = ASK[a.cmd](c, a, say) or 0
     except Fail as e:
         return 2, "\n".join(say.lines + [f"ERROR: {e}"])

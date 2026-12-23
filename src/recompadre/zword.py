@@ -79,11 +79,42 @@ def fetch(archive=None):
     return os.path.join(home(), EXE), want
 
 
+# Commands that change saved data, write files or attach to a running program. Fine for a person at a terminal, not offered to agents.
+CHANGES = {"annotate", "define-function", "remove-function-definition", "annotations-import", "interop-import", "interop-export", "types-define", "types-apply", "types-load",
+           "types-remove", "debug", "patch", "patch-write", "assemble", "sweep-export", "annotations-export", "libsig-build", "libsig-apply", "source-import"}
+WANTS_PATH = {"inspect", "import", "resources", "ipsw-inventory", "dyld-cache", "kernel", "kernel-sweep", "firmware", "apple", "annotations-export"}
+
+
+def direct(cmd, args):
+    """run any zword command on any file it can read: args[0] is the file. Nothing is checked by a second engine"""
+    store = os.path.join(os.path.dirname(home()), "files")
+    os.makedirs(store, exist_ok=True)
+
+    def run(a):
+        try:
+            p = subprocess.run([find(), *a, "--store", store] if a[0] not in ("resources",) else [find(), *a], stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, timeout=3600)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            raise Fail(f"zword did not run: {e}")
+        o = p.stdout.decode("utf-8", "replace").strip() or p.stderr.decode("utf-8", "replace").strip()
+        if "unexpected argument '--store'" in o:
+            p = subprocess.run([find(), *a], stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, timeout=3600)
+            o = p.stdout.decode("utf-8", "replace").strip() or p.stderr.decode("utf-8", "replace").strip()
+        return o
+    if cmd not in WANTS_PATH:
+        j = run(["import", args[0]])
+        try:
+            args = [json.loads(j)["binary_id"], *args[1:]]
+        except (ValueError, KeyError):
+            raise Fail("zword cannot read this file: " + clean(j)[:400])
+    return run([cmd, *args])
+
+
 class Zword:
     def __init__(self, path, sha, base, work):
         self.exe, self.path, self.sha, self.base, self.work = find(), path, sha, base, work
         self.store = os.path.join(work, "zword-store-" + platform.system().lower())
         self.ready = self.store + ".json"
+        self.ahead, self.pool = {}, None
 
     def prepare(self):
         if os.path.isfile(self.ready):
@@ -143,11 +174,19 @@ class Zword:
         f = self.call("function-at", self.a(rva)).get("function")
         return self.r(f["address"]) if f else None
 
+    def prefetch(self, start):
+        """ask for the calls of a function while the decompiler is still busy with it"""
+        from concurrent.futures import ThreadPoolExecutor
+        if start not in self.ahead:
+            self.prepare()
+            self.pool = self.pool or ThreadPoolExecutor(1)
+            self.ahead[start] = self.pool.submit(self.call, "callees", self.a(start), "--detail", "full", "--limit", 128, "--offset", 0)
+
     def callees(self, start):
         """({site: {targets}}, {targets whose site list zword cut short})"""
         res, cut, off = {}, set(), 0
         while True:
-            j = self.call("callees", self.a(start), "--detail", "full", "--limit", 128, "--offset", off)
+            j = self.ahead.pop(start).result() if not off and start in self.ahead else self.call("callees", self.a(start), "--detail", "full", "--limit", 128, "--offset", off)
             for c in j.get("callees", []):
                 if "address" in c:
                     t = self.r(c["address"])

@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from recompadre.project import Project  # noqa: E402
 from recompadre.session import Session  # noqa: E402
 
-LINE = re.compile(r"^\s*([0-9a-f]+):\t([^\t]+?)\s*(?:#\s*0x([0-9a-f]+).*)?$")
+LINE = re.compile(r"^\s*([0-9a-f]+):\t([^\t]+?)\s*(?:#\s*(?:0x)?([0-9a-f]+).*)?$")
 
 
 def truth(c):
@@ -45,7 +45,7 @@ def main():
         sys.exit("PROGRAM is not this project's default target")
     t, vec = truth(c)
     zero = {(a, x) for a, x in t if c.img.off(x) is None}
-    rc = {(s, x) for x, s, _, _ in c.ix.to(0, c.size)}
+    rc = {(s, x) for x, s, *_ in c.ix.to(0, c.size)}
     got = {"RE-COMPadre": rc}
     if len(sys.argv) > 2:
         gh, fn = set(), set()

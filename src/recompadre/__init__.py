@@ -1,2 +1,2 @@
-"""RE-COMPadre: strict reverse engineering for 64-bit Windows programs."""
-__version__ = "0.1.0"
+"""RE-COMPadre: strict reverse engineering for any program."""
+__version__ = "0.2.0"

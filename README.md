@@ -1,66 +1,67 @@
 <div align="center">
 
-<img src="assets/logo.svg" alt="RE-COMPadre logo: a raccoon outlaw in a wide-brim hat, two crossed blades behind him" width="220">
+<img src="assets/logo.png" alt="RE-COMPadre logo: a raccoon gunslinger with a sheriff's star on his hat and a red bandana" width="240">
 
 # RE-COMPadre
 
-**Strict reverse engineering for 64-bit Windows programs.**<br>
-Two engines check each other, and your notes get checked against the real bytes.
+### Wanted: Dead or Decompiled.
+
+**Any program. If it runs, we'll make it talk.**
 
 [![test](https://github.com/gogosoto/RE-COMPadre/actions/workflows/test.yml/badge.svg)](https://github.com/gogosoto/RE-COMPadre/actions/workflows/test.yml)
 [![license](https://img.shields.io/badge/license-Apache_2.0-f0a63a)](LICENSE)
 
 </div>
 
-RE-COMPadre helps you, or your AI agent, understand a `.exe` or `.dll` when you don't have its source code. It decompiles functions, finds who calls what, and tells you when an answer can't be trusted.
+RE-COMPadre helps you, or your AI agent, understand a program when you don't have its source code. Desktop apps, game executables, Android apps, Java, .NET, WebAssembly: bring us the binary. It turns the machine code back into something you can read, finds who calls what, and tells you when an answer can't be trusted.
 
 It is your **RE compadre**. It explains programs. It does not recompile them.
 
-## Notes that can't lie
-
-This is the part we haven't found anywhere else. Write a claim in your notes:
-
-```markdown
-calls_calls_leaf calls calls_leaf: `claim: calls 106D -> calls_leaf`.
-claim: writes g_zero_block = 101C
-claim: emulate leaf_add(2, 3) = 5
-claim: calls 106D -> leaf_add
-```
-
-Then check every claim against the program:
-
 ```console
-$ recompadre check
-FALSE         notes/known.md:4  calls 106D -> leaf_add
-              it goes to 1030 calls_leaf
-4 claim(s): 3 TRUE, 1 FALSE
+$ recompadre init jamendo.apk
+1,133 methods, 7,174 calls, field uses and strings
+PASSED
+
+$ recompadre dec DownloadManagerImpl::download
+both readers agree on all 9 calls, field uses and strings
+     2|     v1 = v3.mContext
+     4|     v2 = DownloadService.class
+     6|     v0 = new Intent(v1, v2)
+     9|     v1 = "add_to_download"
+    11|     v0.setAction(v1)
 ```
 
-A wrong note fails the check, with the right answer beside it. We learned why this matters the hard way: one wrong address in a team's notes had been copied into file after file. Run `recompadre check` before you share notes, and that stops.
+That is a whole Android app opened, searched and self-tested in about half a second.
 
 ## Get started
 
-You need Python 3.10 or newer. Windows, Linux and macOS all work, because the program you study never runs.
+You need Python 3.10 or newer. The program you study never runs, so it doesn't matter which system it was made for.
 
 ```bash
 pip install git+https://github.com/gogosoto/RE-COMPadre
-recompadre fetch                 # downloads the decompiler engine and checks its fingerprint
-recompadre init path/to/app.exe  # starts a project here and tests both engines on your program
+recompadre fetch               # downloads the decompiler engine and checks its fingerprint
+recompadre init path/to/app    # .exe, .dll, .so, .apk, .jar, .wasm, or a file with no ending at all
 ```
 
-`init` must end with `PASSED`. Until it does, every answer starts with `DO NOT RELY ON THIS`.
-
-Now ask it something:
+`init` should end with `PASSED`. Then ask it something:
 
 ```bash
 recompadre strings "Save failed" -i     # find text and the code that uses it
 recompadre dec 12D0                     # decompile that function
 recompadre callers 12D0                 # who calls it, and where each call returns
+recompadre xrefs 14030                  # everything that reads or writes this address
 recompadre run 12D0 2 3                 # what does it return for 2 and 3? (emulated, never executed)
 recompadre claim "calls 1040 -> Sleep"  # is this true?
 ```
 
-Addresses are hex. Short (`12D0`) or full (`0x1400012D0`) both work, and so do the names of exports, imports and names you saved.
+In native programs, addresses are hex. Short (`12D0`) or full (`0x1400012D0`) both work, and so do names. In Android, Java and .NET programs, use names:
+
+```bash
+recompadre functions playlist                 # methods with that word in their name
+recompadre dec PlayerEngine::openPlaylist
+recompadre callers Album::getTracks
+recompadre strings "https?://" --regex        # every web address, and the method that uses it
+```
 
 ## Use it with an AI agent
 
@@ -90,95 +91,194 @@ Then ask in plain words:
 
 There is also a ready-made [skill](skills/recompadre/SKILL.md) that teaches an agent the rules.
 
-## The secret sauce: anal-retentive analysis
+## Six-Gun Sorcery
 
-Yes, that's the technical term. Every answer is built to be hard to fool:
+Six tricks, one per chamber. Each one exists because we got burned without it.
 
-1. **Two engines, and the bytes win.** [zword](https://github.com/sai2fast/zword) decompiles. A second index, decoded separately from the raw code, checks it. If they disagree, you see both answers.
-2. **No blanks.** When the decompiler can't model an instruction, you get the real instruction in its place, and a `!!` if a decision depends on it:
-   ```console
-   $ recompadre dec vector_write
-   WARNING: 2 instruction(s) zword cannot model are shown as `asm { }`: exact, but their effect is NOT carried into the C around them
+### 1. The Standoff
 
-      1014|     asm { vmovaps xmm0, xmmword ptr [E000] }   // = 01000000 00010000 02000000 00401000
-      101C|     asm { vmovaps xmmword ptr [14030], xmm0 }   // g_zero_block
-   ```
-3. **It says what it doesn't know.** "None" always comes with what was not searched. A claim can come back `CANNOT CHECK`, which is not the same as true or false.
-4. **The wrong file is refused.** Your program is pinned by SHA-256, so notes about version 1 can't quietly be used on version 2.
-5. **Every answer has an ID.** `recompadre show E-9efef331` prints it again for a teammate or a reviewer.
-6. **It tests itself on your program,** not only on ours: random functions, both engines, every time the tool changes.
-7. **Text inside the program is treated as data.** A program can contain text written to trick an AI. Agents are told never to follow it, and never to count one string seen in two places as two pieces of evidence.
+Two readers, and neither trusts the other. [zword](https://github.com/sai2fast/zword) decompiles. A second reader, written separately, decodes the same code and compares. If they disagree, you see both answers.
 
-### Why these rules
+### 2. The Shakedown
 
-They come from published research, not taste:
+Compilers love to load an address into a register once and use it forty times. A plain search finds the load and misses the other thirty-nine. The Shakedown follows the address through every path of the function and reports a use only if it is the same on all of them.
 
-- Decompilers can be plain wrong. The D-Helix study flagged 4,515 badly decompiled functions out of about 93,000 in Ghidra ([paper](https://par.nsf.gov/servlets/purl/10559372), [figures quoted here](https://arxiv.org/pdf/2609.17236)).
-- AI agents find it hard to tell a right answer from a wrong one. SRE-Bench calls choosing the correct solution an open challenge ([paper](https://arxiv.org/pdf/2608.11469)).
-- Planted text in a program can become "evidence" when several tools all read the same text ([paper](https://arxiv.org/pdf/2607.12507)).
+### 3. The Translation
 
-## How it compares
+Most decompilers go quiet when they meet AVX vector code. We turn it into C, with the values filled in:
 
-We measured references: every instruction that names a data address directly. The referee is a third program, binutils `objdump`, so no tool grades itself.
+```c
+g_zero_block = {1, 0x100, 2, 0x104000};
+```
 
-| Program | Direct references | RE-COMPadre | Ghidra 12.2 | zword alone |
+The same instruction in Ghidra 12.2:
+
+```c
+_g_zero_block = 0x10000000001;
+uRam0000000140014038 = 0x10400000000002;
+```
+
+Java and .NET get the same treatment. Raw stack steps are folded into real expressions, and a check makes sure no call, write or string got lost on the way.
+
+### 4. The Tell
+
+Every good bluffer has a tell. Ours is printed on purpose. "None" always comes with what was not searched, and a claim can come back `CANNOT CHECK`, which is not the same as true or false.
+
+### 5. The Paper Trail
+
+Write a claim in your notes:
+
+```markdown
+claim: writes g_zero_block = 101C
+claim: emulate leaf_add(2, 3) = 5
+claim: calls 106D -> leaf_add
+claim: calls DownloadManagerImpl::download -> Intent::setAction
+```
+
+Then check every one of them against the program:
+
+```console
+$ recompadre check
+FALSE         notes/known.md:4  calls 106D -> leaf_add
+              it goes to 1030 calls_leaf
+```
+
+One wrong address in a team's notes had been copied into file after file before we built this. `recompadre draft 12D0` writes the provable claims for you. Every answer also has an ID, so `recompadre show E-9efef331` prints it again for a teammate.
+
+### 6. The Duel
+
+Rewrote a function? Make it face the original:
+
+```console
+$ recompadre same mix rewrite:mix_bad -a i32,i32 --returns i32
+```
+
+Both versions run in an emulator on many inputs, including the nasty ones. In our tests it caught a planted bug that only shows up when a number is 0x80000000 or more.
+
+## What it can open
+
+| Program | Decompile | Search and callers | Checked by two readers |
+| --- | :---: | :---: | :---: |
+| 64-bit `.exe`, `.dll`, `.sys` | ✓ | ✓ | ✓ |
+| 64-bit Linux programs and `.so` files | ✓ | ✓ | ✓ |
+| Android `.apk` and `.dex` | ✓ | ✓ | ✓ |
+| Java `.jar` and `.class` | ✓ | ✓ | ✓ |
+| .NET `.exe` and `.dll` | ✓ | ✓ | ✓ |
+| macOS, ARM and 32-bit programs | ✓ | ✓ | one reader |
+| WebAssembly | ✓ | list only | one reader |
+| Anything else zword reads | through `z` | through `z` | one reader |
+
+When only one reader looked at something, the answer starts with `ONE ENGINE`. No fine print.
+
+Want an engine with no wrapper? Everything zword can do is one word away, on any file it reads: `recompadre z help`. That includes class recovery, where a value comes from, searching for constants, types, disk images and firmware.
+
+## How it stacks up against REA
+
+[REA](https://github.com/morluto/rea) is the well-known tool in this space, so we raced it. Same programs, same questions, same 2-core machine, both answering an AI agent over MCP. REA 7.2 was using Ghidra 12.2 as its decompiler. All programs are open source, and their licenses allow this kind of test.
+
+| Program | License | RE-COMPadre | REA | |
+| --- | --- | ---: | ---: | --- |
+| `bash` for Linux (1.4 MB) | GPL-3.0 | **4.1 s** | 82 s | 20x faster |
+| `SDL2.dll` (1.6 MB) | zlib | **4.7 s** | 89 s | 19x faster |
+| `rg.exe`, ripgrep (4.5 MB) | MIT | **12.4 s** | 151 s | 12x faster |
+| `capstone.dll` (7.6 MB) | BSD | **6.2 s** | 97 s | 16x faster |
+| `esbuild.exe` (11.7 MB) | MIT | **17.5 s** | stopped at its default 330 s limit | |
+
+That is the time from "here is a file" to the first decompiled function. Ours includes setup and the self-test.
+
+Android, Java and .NET programs are quicker still. REA needs a separate JADX program for Android, which we didn't have, so there is no race here, only our times:
+
+| Program | License | Ready, self-test included | Calls, field uses and strings indexed |
+| --- | --- | ---: | ---: |
+| Jamendo player `.apk` (0.4 MB) | Apache-2.0 | 0.5 s | 7,174 |
+| A2DP Volume `.apk` (0.8 MB) | GPL-3.0 | 0.7 s | 45,066 |
+| Android TV sample `.apk` (11 MB) | Apache-2.0 | 2.0 s | 178,275 |
+| Commons Lang `.jar` (0.7 MB) | Apache-2.0 | 0.8 s | 18,262 |
+| Python.NET `.dll` (0.5 MB) | MIT | 0.5 s | 16,885 |
+
+**Where we win**
+
+- **Time to the first answer.** 12 to 20 times faster on every program in the table that REA finished.
+- **You only wait once.** Our setup is saved. REA, as installed, ran the whole analysis again when we opened the same program a second time. It has an optional setting that saves it.
+- **Room for your agent to think.** An agent reads the tool list before it does anything. Ours is about 10,600 characters. REA's is 499,329.
+- **Shorter answers.** On ripgrep, "who calls this" came back in 959 characters instead of 5,615, and "who uses this data" in 516 instead of 3,218.
+- **No decompiler to install.** `recompadre fetch` gets ours. REA needs Hopper, Ghidra, IDA or Kuna, and JADX for Android.
+- **Notes that get checked, and rewrites that get tested.** We didn't find either in REA.
+
+**Too close to matter**
+
+- **Later questions.** REA answers in about 0.02 seconds once it is warmed up. We take about 0.02 seconds for something you asked before, and 0.1 to 0.3 for something new. So REA is quicker here, by less time than you can notice.
+
+**Where REA wins**
+
+- It can watch a program while it runs. We never run anything.
+- It covers JavaScript apps and websites.
+- Ghidra works out more types and parameters during that long wait.
+
+### Finding every reference
+
+We counted every instruction that names a data address directly. The referee is a separate program, binutils `objdump`, so no tool grades itself.
+
+| Program | References | RE-COMPadre | Ghidra 12.2 | zword alone |
 | --- | ---: | ---: | ---: | ---: |
-| Our test program (72 KB) | 131 | 100% | 100% | 62.60% |
-| capstone.dll (7.6 MB) | 4,334 | 100% | 99.91% | 93.10% |
-| OpenBLAS (20 MB) | 1,884 | 100% | 99.79% | 89.54% |
+| `bash` for Linux (1.4 MB) | 18,343 | **100%** | 98.83% | 30.98% |
+| `capstone.dll` (7.6 MB) | 4,334 | **100%** | 99.91% | 93.10% |
+| OpenBLAS (20 MB) | 1,884 | **100%** | 99.79% | 89.54% |
+| `known.exe`, a tiny sample program with known answers (72 KB) | 131 | **100%** | 100% | 62.60% |
 
-| Time until you can ask questions | RE-COMPadre, self-test included | Ghidra 12.2, default analysis |
-| --- | ---: | ---: |
-| capstone.dll | 6 s | 90 s |
-| OpenBLAS | 19 s | 375 s |
+Our index is built for exactly this kind of reference, so 100% is what it should score. The gap between us and zword alone is why it exists. Ghidra also finds some kinds we don't, such as values passed from one function to another.
 
-So Ghidra is excellent at finding references, and we barely beat it there. It also does more during its analysis, such as working out types. What you get here is speed, answers that carry their own warnings, and claims. Run it yourself: [`benchmarks/`](benchmarks).
+For Android and Java we used other referees: Androguard and Java's own `javap`. We listed the same 254,312 calls, field uses and strings as Androguard in four apps, and the same 76,321 as `javap` in Commons Lang and Guava. No differences.
 
-| | RE-COMPadre | [REA](https://github.com/morluto/rea) |
-| --- | --- | --- |
-| Good at | Depth on 64-bit Windows programs | Breadth: Android, JavaScript, .NET, web, firmware and native |
-| Decompiler | zword, downloaded for you | Bring your own: Hopper, Ghidra, IDA or Kuna |
-| Checks notes against the bytes | Yes, `claim` and `check` | Not that we found |
-| Watches a running program | No | Yes |
-
-Need to look inside a phone app or a website? Use REA. It's good.
+Run it all yourself: [`benchmarks/`](benchmarks).
 
 ## All commands
 
 | Ask | |
 | --- | --- |
-| `dec ADDR` | decompile the function |
+| `dec ADDR` | decompile a function (`--raw` shows the steps before we made them readable) |
 | `asm ADDR` or `asm LO-HI` | raw instructions |
-| `xrefs ADDR` | everything that reads, writes, calls or points at an address |
-| `callers ADDR`, `callees ADDR` | calls in and out, with return addresses |
+| `xrefs ADDR` | everything that reads, writes, calls or points at something |
+| `callers ADDR`, `callees ADDR` | calls in and out |
 | `path A B` | shortest call path (`--indirect` follows callbacks) |
 | `at ADDR` | what is this address? |
-| `strings TEXT`, `imports TEXT`, `find "48 8B ?? 05"` | search text, imported functions, bytes |
+| `functions TEXT`, `strings TEXT`, `imports TEXT` | search names, text, imported functions |
+| `find "48 8B ?? 05"` | search for bytes |
 | `bytes ADDR LEN -t ptr` | read data (`u32`, `f32`, `guid`, `ptr` for tables, and more) |
 | `run FUNC ARGS` | emulate one function |
 | `notes ADDR` | what your notes already say about it |
 | `audit` | what the program needs from outside, and what you have covered |
+| `z COMMAND FILE` | any zword command, on any file |
 
 | Prove and keep | |
 | --- | --- |
 | `claim "..."` | check one claim; `claim help` lists every form |
 | `check [PATH]` | check every claim in your notes; exits 1 if any is wrong |
-| `selftest` | test both engines on random functions |
+| `draft ADDR` | write the provable claims about a function |
+| `same FUNC T:FUNC -a i32,i32` | does your rewrite behave like the original? |
+| `diff NEW`, `port NEW` | what changed in a new version, and carry your names over |
+| `selftest` | make both readers compare notes on random functions |
 | `name ADDR NAME --why "..."` | save a name, with how you know |
 | `show E-...` | reprint an earlier answer |
 | `add FILE --name N`, then `-t N` | more programs in one project |
 | `config notes DIR`, `config source DIR` | where your notes and your own code are |
 
-`recompadre.json` holds fingerprints and names, and is safe to commit. `.recompadre/` is a local cache.
+`asm`, `path`, `at`, `find`, `bytes`, `run`, `same`, `diff`, `port`, `name` and `audit` work on native code by address. `recompadre.json` holds fingerprints and names, and is safe to commit. `.recompadre/` is a local cache.
+
+## Why so strict?
+
+- **Decompilers can be plain wrong.** The D-Helix study flagged 4,515 badly decompiled functions out of about 93,000 in Ghidra ([paper](https://par.nsf.gov/servlets/purl/10559372), [figures quoted here](https://arxiv.org/pdf/2609.17236)).
+- **AI agents struggle to tell a right answer from a wrong one.** SRE-Bench calls choosing the correct solution an open challenge ([paper](https://arxiv.org/pdf/2608.11469)).
+- **A program can lie to your AI.** Text planted inside a program can become "evidence" when several tools all read the same text ([paper](https://arxiv.org/pdf/2607.12507)). Agents using RE-COMPadre are told to treat that text as data, never as instructions.
 
 ## Limits
 
-- 64-bit x86 Windows programs only (`.exe`, `.dll`, `.sys`). No ARM, no 32-bit, no .NET code, no Linux or macOS programs yet.
 - It does not unpack protected or packed programs, and it does not decrypt anything.
-- Register calls and virtual calls can't be followed from the bytes alone. They are counted and marked, not guessed.
-- Two engines agreeing is strong evidence, not proof. They read the same bytes.
+- Android, Java and .NET come out as readable steps with `goto`, not as finished source files.
+- Virtual calls, reflection and calls made through memory can't all be followed. They are counted or named as a limit, not guessed.
+- Two readers agreeing is strong evidence, not proof. They read the same bytes.
 - Emulation uses one engine and stops at instructions it can't model.
-- Version 0.1. Expect rough edges, and please [report them](https://github.com/gogosoto/RE-COMPadre/issues).
+- This is version 0.2. Expect rough edges, and please [report them](https://github.com/gogosoto/RE-COMPadre/issues).
 
 ## Use it legally
 
@@ -186,7 +286,7 @@ RE-COMPadre is for software you own or are allowed to examine: learning, securit
 
 ## Contributing
 
-Bug reports are gold, especially "both engines agreed and both were wrong". To run the tests:
+Bug reports are gold, especially "both readers agreed and both were wrong". To run the tests:
 
 ```bash
 pip install -e .[test]
@@ -194,7 +294,7 @@ recompadre fetch
 pytest
 ```
 
-The tests build a small program from [`known.c`](tests/fixtures/known.c), so every expected answer is known. A fix for a wrong answer should come with a test that fails without it.
+The tests build small programs from [`known.c`](tests/fixtures/known.c) and [`K.java`](tests/fixtures/K.java), so every expected answer is known. A fix for a wrong answer should come with a test that fails without it.
 
 ## License
 

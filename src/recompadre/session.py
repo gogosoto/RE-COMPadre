@@ -3,12 +3,15 @@ import re
 
 from . import index as ix
 from .index import CALL, CALLSLOT, CODE_KINDS, IMM, JMP, JMPSLOT, LEA, PTR, READ, REL
-from .pe import Image
+from .elf import open_image
 from .project import Notes
 from .util import Fail, short
+from .vector import Vectors
 from .zword import Zword
 
 LOGIC = re.compile(r"^(vmov[dq] (r|e)|v?pmovmskb|v?movmsk|v?ptest|vtest|v?u?comis|v?cvtt?s[sd]2u?si|v?pextr|kortest|ktest|kmov\w (r|e))")
+COND = re.compile(r"__x86_cond_(\w+)\(unknown_flags_([0-9a-f]+)\)")
+ALIAS = {"z": "e", "nz": "ne", "c": "b", "nc": "ae", "nae": "b", "nb": "ae", "nbe": "a", "na": "be", "pe": "p", "po": "np"}
 OPAQUE = re.compile(r"__opaque\((?:\"[^\"]*\"|[^()])*\)")
 
 
@@ -16,7 +19,7 @@ class Session:
     def __init__(self, project, target=None):
         self.project = project
         self.target, path, self.cfg, self.work = project.target(target)
-        self.img = Image(path)
+        self.img = open_image(path)
         self.base, self.size = self.img.base, self.img.size
         self.exports = self.img.exports()
         self.imports = self.img.imports()
@@ -27,10 +30,12 @@ class Session:
             self.names.setdefault(r, short(n))
         self.thunks = {}
         for slot, (lib, n) in self.imports.items():
-            for _, site, k, _ in self.ix.to(slot):
-                if k == JMPSLOT and self.img.read(site, 2) == b"\xff\x25" and self.ix.entry(site) is None:
-                    self.thunks[site] = slot
-                    self.names.setdefault(site, short(n))
+            for _, site, k, *_ in self.ix.to(slot):
+                b = self.img.read(site, 3) or b""
+                if k == JMPSLOT and (b[:2] == b"\xff\x25" or b == b"\xf2\xff\x25") and self.ix.entry(site) is None:
+                    for t in (site, site - 4) if self.img.read(site - 4, 4) == b"\xf3\x0f\x1e\xfa" else (site,):      # endbr64 may come first
+                        self.thunks[t] = slot
+                        self.names.setdefault(t, short(n))
         self._z = self._notes = None
         self.md = ix.decoder()
 
@@ -71,6 +76,13 @@ class Session:
             raise Fail(f"{s} is not inside {self.img.name}: RVAs go up to {self.size:X}, full addresses from {self.base:X} to "
                        f"{self.base + self.size:X}. Check for a lost or doubled digit.")
         return r
+
+    def addr_ok(self, name, r):
+        """does this name lead back to r?"""
+        try:
+            return self.addr(name) in self.same(r)
+        except Fail:
+            return False
 
     def nm(self, r):
         if r in self.names:
@@ -166,7 +178,7 @@ class Session:
         """{site: (target, kind)} for calls and tail jumps that leave the function, from raw bytes"""
         parts, res = self.ix.parts(start), {}
         for lo, hi in parts:
-            for site, t, k, _ in self.ix.out(lo, hi):
+            for site, t, k, *_ in self.ix.out(lo, hi):
                 if k in (CALL, CALLSLOT) or (k in (JMP, JMPSLOT) and not any(x <= t < y for x, y in parts)):
                     res[site] = (t, k)
         return res
@@ -182,7 +194,7 @@ class Session:
             for s, t in q.items():
                 z.setdefault(s, set()).update(t)
         lack = {s: t for s, t in raw.items() if t not in z.get(s, ()) and t not in cut}
-        extra = {s: t for s, t in z.items() if s not in allraw and not any(k in CODE_KINDS and tt in t for _, tt, k, _ in self.ix.out(s, s + 1))}
+        extra = {s: t for s, t in z.items() if s not in allraw and not any(k in CODE_KINDS and tt in t for _, tt, k, *_ in self.ix.out(s, s + 1))}
         return raw, lack, extra
 
     def refs(self, r):
@@ -201,12 +213,27 @@ class Session:
         return direct, loads, taken
 
     # ------------------------------------------------------------ decompile
-    def decompile(self, r):
+    def vectors(self, start):
+        """({address: (C text or None, note, feeds logic)}, {address: {condition: meaning}}) for a function's vector instructions"""
+        res, flags = {}, {}
+        for lo, hi in self.ix.parts(start):
+            ins = [x for x in self.md.disasm_lite(self.img.read(lo, hi - lo), lo)]
+            to = {int(o, 16) for _, _, m, o in ins if m[0] == "j" and o[:2] == "0x"}
+            v = Vectors(self, to)
+            for a, sz, mn, ops in ins:
+                q = v.line(a, sz, mn, ops)
+                if q is not False:
+                    res[a] = q
+            flags.update(v.flags)
+        return res, flags
+
+    def decompile(self, r, raw=False):
         """dict: start, func, lines [(address, text)], answer, vec, logic, blanks"""
         f = self.fn(r)
         start = f[0] if f else r
         j = self.z.decompile(start, bool(f))
-        out, vec, logic, blanks = [], 0, 0, 0
+        out, vec, logic, blanks, hidden = [], 0, 0, 0, 0
+        tr, flags = ({}, {}) if raw else self.vectors(start)
         body = j.get("lines") or [{"text": t} for t in j.get("pseudocode", "").split("\n")]
 
         def name(m):
@@ -214,6 +241,10 @@ class Session:
             if not 0 <= x < self.size:
                 return m[0]
             return self.nm(x) or f"{m[0][:m[0].index('_')]}_{x:X}"
+
+        def cond(m):
+            q = flags.get(int(m[2], 16) - self.base, {}).get(ALIAS.get(m[1], m[1]))
+            return f"{q} /* from {int(m[2], 16) - self.base:X} */" if q else m[0]
 
         def ptr(m):
             x = int(m[1], 16) - self.base
@@ -226,21 +257,26 @@ class Session:
                 if ins:
                     o, note = self.deco(*ins)
                     asm = f"{ins[2]} {o}".strip()
-                    if LOGIC.match(asm):
+                    c, why, feeds = tr.get(sa, (f"asm {{ {asm} }}", ", ".join(note), bool(LOGIC.match(asm))))
+                    whole = t.strip().startswith("__opaque")
+                    if c is None and whole:
+                        hidden += 1
+                        continue
+                    if feeds:
                         logic += 1
-                        note.append("!! RESULT USED BY LOGIC")
-                    raw = f"asm {{ {asm} }}" + ("   // " + ", ".join(note) if note else "")
+                        why = (why + "; " if why else "") + "!! RESULT USED BY LOGIC"
                     ind = t[:len(t) - len(t.lstrip())]
-                    t = ind + raw if t.strip().startswith("__opaque") else OPAQUE.sub(lambda m: f"asm {{ {asm} }}", t)
+                    t = ind + c + (f"   // {why}" if why else "") if whole else OPAQUE.sub(lambda m: f"asm {{ {asm} }}", t)
                     vec += 1
                 else:
                     blanks += 1
+            t = COND.sub(cond, t)
             t = re.sub(r"\b(?:sub|g)_([0-9a-f]{7,16})\b", name, t)
             t = re.sub(r"\b0x([0-9a-f]{7,16})\b", ptr, t)
             out.append((sa, t))
         seen = sorted({sa for sa, _ in out if sa is not None})
         absent = [(lo, hi) for lo, hi in self.ix.parts(start)[1:] if hi - lo > 16 and not any(lo <= x < hi for x in seen)] if f else []
-        return {"start": start, "func": f, "absent": absent, "lines": out, "answer": j, "zstart": self.z.r(j["address"]), "vec": vec, "logic": logic, "blanks": blanks}
+        return {"start": start, "func": f, "absent": absent, "lines": out, "answer": j, "zstart": self.z.r(j["address"]), "vec": vec, "hidden": hidden, "logic": logic, "blanks": blanks}
 
     # ------------------------------------------------------------ behaviour
     def emulate(self, start, args):

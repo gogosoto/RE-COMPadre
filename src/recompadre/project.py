@@ -8,7 +8,8 @@ import os
 import re
 import time
 
-from .pe import Image, sha256
+from .elf import open_image
+from .pe import sha256
 from .util import Fail, Lock, atomic
 
 FILE = "recompadre.json"
@@ -39,7 +40,7 @@ class Project:
                 return Project(d)
             up = os.path.dirname(d)
             if up == d:
-                raise Fail("no recompadre project here. Start one with: recompadre init PROGRAM.exe")
+                raise Fail("no recompadre project here. Start one with: recompadre init PROGRAM")
             d = up
 
     @staticmethod
@@ -63,8 +64,10 @@ class Project:
             atomic(self.file, json.dumps(self.cfg, indent=2) + "\n")
 
     def add(self, path, name):
+        from .plain import kind_of
         path = os.path.abspath(path)
-        Image(path)                       # refuses anything that is not a supported program
+        if kind_of(path)[0] == "strict":
+            open_image(path)              # refuses a damaged file early
         name = name or re.sub(r"[^A-Za-z0-9_-]", "-", os.path.splitext(os.path.basename(path))[0])
         if not re.fullmatch(r"[A-Za-z0-9_-]+", name):
             raise Fail("a target name is letters, digits, - and _")

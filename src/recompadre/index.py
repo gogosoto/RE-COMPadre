@@ -14,13 +14,15 @@ from array import array
 
 import capstone
 
+from .trace import trace
 from .util import Lock, atomic
 
-FORMAT = 1
+FORMAT = 2
 KINDS = ["call", "jmp", "jcc", "address-taken", "read", "write", "read+write", "call-through-slot",
          "jmp-through-slot", "absolute-imm", "pointer", "image-relative?"]
 CALL, JMP, JCC, LEA, READ, WRITE, RW, CALLSLOT, JMPSLOT, IMM, PTR, REL = range(12)
 CODE_KINDS = {CALL, JMP, JCC, CALLSLOT, JMPSLOT}
+VIA, TABLE = 0x100, 0x200          # flags on a row: found by following a register; base of an indexed access
 WIDTH = [0, 1, 2, 4, 8, 16, 32, 64, 10, 6]
 WNAME = {"byte": 1, "word": 2, "dword": 3, "qword": 4, "xmmword": 5, "ymmword": 6, "zmmword": 7,
          "xword": 8, "tbyte": 8, "fword": 9}
@@ -61,7 +63,7 @@ def classify(mn, ops, at):
 
 
 class Index:
-    FILES = {"to_key": "Q", "to_meta": "B", "from_key": "Q", "from_meta": "B", "fstart": "I", "fend": "I", "fparent": "I"}
+    FILES = {"to_key": "Q", "to_meta": "H", "from_key": "Q", "from_meta": "H", "fstart": "I", "fend": "I", "fparent": "I"}
 
     def __init__(self, img, work, exports):
         self.img, self.exports = img, exports
@@ -89,14 +91,21 @@ class Index:
         code = [s for s in img.sections if s.exec and s.rawsize]
         total = sum(min(s.vsize or s.rawsize, s.rawsize) for s in code)
         if total > 20_000_000:
-            print(f"recompadre: building the raw index once ({total / 1e6:.0f} MB of code, about {total / 3.3e6:.0f} s)...",
+            print(f"recompadre: building the raw index once ({total / 1e6:.0f} MB of code, about {total / 1.1e6:.0f} s)...",
                   file=sys.stderr, flush=True)
         ents = img.unwind()
         pend = {b: e for b, e, _ in ents}
         md = decoder()
         md.skipdata = True
         size, d = img.size, img.d
-        rows, count, vec, bad = [], 0, 0, 0
+        rows, count, vec, bad, traced = [], 0, 0, 0, 0
+        slots = set(img.imports())
+        split = {}                                # functions stored in several parts: {any part's start: [(start, end)]}
+        for b, e, p in ents:
+            split.setdefault(p, []).append((b, e))
+        split = {b: v for v in split.values() if len(v) > 1 for b, _ in v}
+        ptrs = list(img.pointers())
+        const = {a: t for a, t in ptrs if not img.sec(a).write}      # pointers in read-only memory
         first_data = min((s.rva for s in img.sections if not s.exec), default=0)
         for s in code:
             lo, hi = s.rva, s.rva + min(s.vsize or s.rawsize, s.rawsize)
@@ -105,7 +114,8 @@ class Index:
             for i, fs in enumerate(starts):
                 fe = pend.get(fs, fs)            # [fs,fe) has unwind data; [fe,e) is padding or leaf functions
                 e = starts[i + 1] if i + 1 < len(starts) else hi
-                for a, sz, mn, ops in md.disasm_lite(d[fs + delta:e + delta], fs):
+                ins, rip, edges, useful = list(md.disasm_lite(d[fs + delta:e + delta], fs)), {}, {}, False
+                for a, sz, mn, ops in ins:
                     count += 1
                     c0 = mn[0]
                     if c0 == "v":
@@ -120,42 +130,77 @@ class Index:
                             t = a + sz + (v if m[1] == "+" else -v)
                             if 0 <= t < size:
                                 k, w = classify(mn, ops, m.start())
-                                rows.append((t << 40) | (a << 8) | (k << 4) | w)
+                                rows.append((t << 48) | (a << 16) | (k << 4) | w)
+                                rip[a] = t
+                                useful = useful or k == LEA or t in slots or t in const
                             continue
                     if (c0 == "j" or mn == "call") and ops[:2] == "0x":
                         t = int(ops, 16)
                         if 0 <= t < size:
+                            if fs <= t < e and c0 == "j":
+                                edges.setdefault(t, []).append(a)
                             k = CALL if c0 == "c" else JMP if mn == "jmp" else JCC
                             if k and a < fe and fs <= t < fe:
                                 continue                      # branch inside its own function
                             if k == JCC and a >= fe and fe <= t < e:
                                 continue
-                            rows.append((t << 40) | (a << 8) | (k << 4))
+                            rows.append((t << 48) | (a << 16) | (k << 4))
                     elif "+ 0x" in ops and "[" in ops:
                         m = DISP.search(ops)
                         if m:
                             t = int(m[1], 16)
                             q = img.sec(t) if first_data <= t < size and t >= 0x10000 else None
                             if q and not q.exec:
-                                rows.append((t << 40) | (a << 8) | (REL << 4) | classify(mn, ops, ops.index("["))[1])
+                                rows.append((t << 48) | (a << 16) | (REL << 4) | classify(mn, ops, ops.index("["))[1])
+                if useful:
+                    for chunk in self._chunks(ins, fs, fe, split):
+                        if not any(x[0] in rip for x in chunk):
+                            continue
+                        for a, t, mn, ops, at, tab in trace(chunk, rip, size, edges, slots, const.get, img.survives):
+                            k, w = (((CALLSLOT if mn == "call" else JMPSLOT) if t in slots else CALL if mn == "call" else JMP), 4) if at < 0 else classify(mn, ops, at)
+                            rows.append((t << 48) | (a << 16) | VIA | (TABLE if tab else 0) | (k << 4) | w)
+                            traced += 1
         nptr = 0
-        for site, t in img.pointers():
-            rows.append((t << 40) | (site << 8) | ((IMM if img.is_code(site) else PTR) << 4) | 4)
+        for site, t in ptrs:
+            rows.append((t << 48) | (site << 16) | ((IMM if img.is_code(site) else PTR) << 4) | 4)
             nptr += 1
         self._save(rows, "to")
         m32 = 0xFFFFFFFF
-        self._save([(((x >> 8) & m32) << 40) | ((x >> 40) << 8) | (x & 0xFF) for x in rows], "from")
+        self._save([(((x >> 16) & m32) << 48) | ((x >> 48) << 16) | (x & 0xFFFF) for x in rows], "from")
         for n, k in (("fstart", 0), ("fend", 1), ("fparent", 2)):
             atomic(os.path.join(self.dir, n), array("I", [x[k] for x in ents]).tobytes())
         atomic(meta, json.dumps({
             "format": FORMAT, "built_seconds": round(time.time() - t0, 1), "instructions": count, "vector_instructions": vec,
-            "undecodable_spots": bad, "references": len(rows), "absolute_pointers": nptr, "unwind_entries": len(ents),
+            "undecodable_spots": bad, "references": len(rows), "traced_through_registers": traced, "absolute_pointers": nptr, "unwind_entries": len(ents),
             "functions_with_unwind_data": sum(1 for b, _, p in ents if b == p)}, indent=1))
+
+    @staticmethod
+    def _chunks(ins, fs, fe, split):
+        """instruction lists that can be followed on their own: one per function"""
+        if fs not in split:
+            c = [x for x in ins if x[0] < fe]
+            if c:
+                yield c
+        # after fe: functions without unwind data, one after another, separated by padding
+        cur, ended = [], False
+        for x in ins:
+            if x[0] < fe:
+                continue
+            mn = x[2]
+            if mn == "int3" or ended and mn.split()[-1] == "nop":
+                if cur:
+                    yield cur
+                cur = []
+                continue
+            cur.append(x)
+            ended = mn == "jmp" or mn.startswith("ret")
+        if cur:
+            yield cur
 
     def _save(self, rows, name):
         rows.sort()
-        atomic(os.path.join(self.dir, name + "_key"), array("Q", [x >> 8 for x in rows]).tobytes())
-        atomic(os.path.join(self.dir, name + "_meta"), bytes(x & 0xFF for x in rows))
+        atomic(os.path.join(self.dir, name + "_key"), array("Q", [x >> 16 for x in rows]).tobytes())
+        atomic(os.path.join(self.dir, name + "_meta"), array("H", [x & 0xFFFF for x in rows]).tobytes())
 
     # ------------------------------------------------------------ queries
     def _scan(self, key, meta, lo, hi):
@@ -165,15 +210,15 @@ class Index:
             if x >> 32 >= hi:
                 return
             m = meta[i]
-            yield x >> 32, x & 0xFFFFFFFF, m >> 4, WIDTH[m & 15]
+            yield x >> 32, x & 0xFFFFFFFF, (m >> 4) & 15, WIDTH[m & 15], m & 0x300
             i += 1
 
     def to(self, r, end=None):
-        """(target, site, kind, width) for references to r, or to [r, end)"""
+        """(target, site, kind, width, flags) for references to r, or to [r, end)"""
         return self._scan(self.to_key, self.to_meta, r, end or r + 1)
 
     def out(self, lo, hi):
-        """(site, target, kind, width) for references made from [lo, hi)"""
+        """(site, target, kind, width, flags) for references made from [lo, hi)"""
         return self._scan(self.from_key, self.from_meta, lo, hi)
 
     def covering(self, r):
@@ -211,7 +256,7 @@ class Index:
         i = bisect.bisect_right(self.fstart, r) - 1
         lo = max(self.fend[i] if i >= 0 else s.rva, s.rva)
         hi = min(self.fstart[i + 1] if i + 1 < len(self.fstart) else s.end, s.end)
-        c = {t for t, site, k, w in self.to(lo, hi) if k in (CALL, LEA, IMM, PTR) or (k == JMP and not lo <= site < hi)}
+        c = {t for t, site, k, w, _ in self.to(lo, hi) if k in (CALL, LEA, IMM, PTR) or (k == JMP and not lo <= site < hi)}
         c |= {t for t in self.exports if lo <= t < hi}
         if lo <= self.img.entry < hi:
             c.add(self.img.entry)

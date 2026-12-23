@@ -24,7 +24,8 @@ returns SITE = ADDR           the call at SITE returns to ADDR
 bytes ADDR = HEX              the file holds these bytes at ADDR
 import ADDR = NAME            the import slot or thunk at ADDR is NAME
 text ADDR = "..."             this string is at ADDR
-emulate FUNC(1, 2) = VALUE    emulated with these arguments, FUNC returns VALUE"""
+emulate FUNC(1, 2) = VALUE    emulated with these arguments, FUNC returns VALUE
+same FUNC(i32, i32) = target:FUNC   both behave alike on 100 inputs (a rewrite against the original)"""
 
 
 def _sites(s, txt):
@@ -85,6 +86,22 @@ def _emulate(s, rest):
     return FALSE, f"it returns {low:#x} (rax {rax:#x})"
 
 
+def _same_code(s, rest):
+    from .session import Session
+    from .versions import compare
+    m = re.fullmatch(r"\s*(.+?)\(([^)]*)\)\s*=\s*([\w-]+):(.+)", rest)
+    if not m:
+        return BAD, "write it as: same FUNC(i32, buf16) = target:FUNC"
+    o = Session(s.project, m[3])
+    fa, fb = s.addr(m[1]), o.addr(m[4])
+    n, diff, skip = compare(s, fa, o, fb, [x.strip() for x in m[2].split(",") if x.strip()], 32, 100, 1)
+    if diff:
+        return FALSE, f"with ({', '.join(diff[0][0])}) they return {diff[0][1][0]:#x} and {diff[0][2][0]:#x}, or write different memory"
+    if skip or not n:
+        return UNKNOWN, f"{n} runs agree; {sum(skip.values())} could not be judged: {next(iter(skip), 'no inputs')}"
+    return TRUE, f"{n} inputs gave the same 32-bit result and the same writes. Strong evidence, not proof"
+
+
 def check(s, text):
     """(verdict, explanation)"""
     kind, _, rest = text.strip().partition(" ")
@@ -93,6 +110,8 @@ def check(s, text):
             return _calls(s, rest)
         if kind == "emulate":
             return _emulate(s, rest)
+        if kind == "same":
+            return _same_code(s, rest)
         a, eq, b = rest.partition("=")
         if kind not in ("callers", "writes", "reads", "function", "returns", "bytes", "import", "text"):
             return BAD, f"unknown claim '{kind}'"
@@ -107,7 +126,7 @@ def check(s, text):
         if kind in ("writes", "reads"):
             ks = (WRITE, RW) if kind == "writes" else (READ, RW)
             got = {x[1] for x in s.refs(r) if x[2] in ks} | {x[1] for x in s.ix.covering(r) if x[2] in ks}
-            return _same(_sites(s, b), got, f"every direct {kind[:-1]} in the raw code; access through pointers is not covered")
+            return _same(_sites(s, b), got, f"every {kind[:-1]} that can be traced in the raw code; pointers passed in or kept in memory are not covered")
         if kind == "function":
             f = s.fn(r)
             if not f:

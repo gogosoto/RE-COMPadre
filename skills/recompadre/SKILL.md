@@ -1,12 +1,12 @@
 ---
 name: recompadre
-description: Reverse engineer a 64-bit Windows program (.exe or .dll) with RE-COMPadre. Use for questions about what a function does, who calls it, what reads or writes an address, or for checking whether a statement about the program is true.
+description: Reverse engineer any program (.exe, .dll, Linux, macOS, Android .apk, Java .jar, .NET, WebAssembly) with RE-COMPadre. Use for questions about what a function does, who calls it, what reads or writes an address, or for checking whether a statement about the program is true.
 license: Apache-2.0
 ---
 
 # RE-COMPadre
 
-Run `recompadre status` first. If there is no project, run `recompadre init PROGRAM.exe`. If the self-test did not pass, stop and say so.
+Run `recompadre status` first. If there is no project, run `recompadre init PROGRAM`. If the self-test did not pass, stop and say so.
 
 ## Rules
 
@@ -19,6 +19,10 @@ Run `recompadre status` first. If there is no project, run `recompadre init PROG
 7. **Do not loop.** If an answer says "same question and same answer", ask a different question.
 8. **Never run the program.** `recompadre run` only emulates one function.
 
+## Android, Java and .NET
+
+Use names instead of addresses: `dec PlayerEngine::play`, `callers Album::getTracks`, `xrefs Player::volume`, `strings "http" -i`. Claims use names too: `claim: calls A::f -> B::g`. An answer that starts with ONE ENGINE was not cross-checked: say so.
+
 ## Which command
 
 | Question | Command |
@@ -26,6 +30,9 @@ Run `recompadre status` first. If there is no project, run `recompadre init PROG
 | What is this address? | `at ADDR` |
 | What does this function do? | `dec ADDR`, then `asm ADDR` for anything marked |
 | Who reads, writes or points at this? | `xrefs ADDR` |
+| Which functions have a name like this? | `functions TEXT` |
+| Does my rewrite behave the same? | `same FUNC TARGET:FUNC -a i32,i32` |
+| What changed in the new version? | `diff NEW` |
 | Who calls it? What does it call? | `callers ADDR`, `callees ADDR` |
 | How does A reach B? | `path A B`, then `--indirect` |
 | Where is this text used? | `strings "text" -i` |
