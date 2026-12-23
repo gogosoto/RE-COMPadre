@@ -1,0 +1,11 @@
+RE-COMPadre
+Copyright 2026 The RE-COMPadre authors
+
+Licensed under the Apache License, Version 2.0.
+
+RE-COMPadre uses, but does not contain, these projects:
+
+  zword     https://github.com/sai2fast/zword     Apache License 2.0
+            Downloaded by `recompadre fetch` from its official releases, with its own LICENSE and notices.
+  Capstone  https://www.capstone-engine.org       BSD 3-Clause License
+            Installed by pip.

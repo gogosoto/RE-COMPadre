@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "recompadre"
+dynamic = ["version"]
+description = "Strict reverse engineering for 64-bit Windows programs. Two engines check each other, and your notes get checked against the real bytes."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [{ name = "The RE-COMPadre authors" }]
+requires-python = ">=3.10"
+dependencies = ["capstone>=5.0.6,<6"]
+keywords = ["reverse-engineering", "decompiler", "disassembler", "pe", "mcp", "ai-agents"]
+classifiers = ["Environment :: Console", "Topic :: Software Development :: Disassemblers", "Programming Language :: Python :: 3"]
+
+[project.optional-dependencies]
+test = ["pytest>=8", "ziglang>=0.15"]
+
+[project.scripts]
+recompadre = "recompadre.cli:main"
+
+[project.urls]
+Source = "https://github.com/gogosoto/RE-COMPadre"
+
+[tool.setuptools.dynamic]
+version = { attr = "recompadre.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
