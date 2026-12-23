@@ -12,7 +12,7 @@ import pytest
 pytest.importorskip("frida")
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "fixtures"))
-from recompadre import claims, cli, live, mcp  # noqa: E402
+from recompadre import claims, cli, live, mcp, zword  # noqa: E402
 from recompadre.project import Project  # noqa: E402
 from recompadre.session import Session  # noqa: E402
 
@@ -31,6 +31,7 @@ def loop(tmp_path_factory):
 @pytest.fixture
 def proj(loop, tmp_path, monkeypatch):
     """a project of its own, with the switch and the program's commands in private folders"""
+    monkeypatch.setenv("RECOMPADRE_ZWORD", zword.find())
     monkeypatch.setenv("LOCALAPPDATA" if NT else "XDG_CACHE_HOME", str(tmp_path / "home"))
     monkeypatch.chdir(tmp_path)
     exe = shutil.copy(loop, tmp_path)
