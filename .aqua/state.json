@@ -1,0 +1,88 @@
+{
+  "version": 2,
+  "language": "en",
+  "project": {
+    "name": "RE-COMPadre",
+    "goal": "A public reverse engineering tool that does every job REA (Reverse Engineer Anything) does, faster, in far fewer commands, with answers that are checked.",
+    "problem": "REA covers a lot, but it is slow to start, floods an agent with 288 tools, needs other decompilers installed, and does not check notes or rewrites against the program. RE-COMPadre already beats it at reading programs, but still lacks live watching, JavaScript apps and websites, full Android work, and file and firmware inspection.",
+    "users": "People who reverse engineer programs for research, modding, preservation or repair, and the AI agents working for them.",
+    "type": "cli"
+  },
+  "stack": {
+    "status": "proposed",
+    "items": {
+      "language": "Python 3.10+",
+      "framework": "standard library command line and MCP server",
+      "database": "none (local files)",
+      "other": [
+        "zword 0.2.4",
+        "Capstone 5",
+        "Frida 17 (optional add-on, live watching)",
+        "tree-sitter with its JavaScript grammar (optional add-on)",
+        "Android adb (used when installed)"
+      ]
+    },
+    "rationale": "The code already uses Python, zword and Capstone, and they win on speed. New abilities are optional add-ons, so the base install stays small. Frida, tree-sitter and Capstone are maintained and permissively licensed. Scapy was left out because it is GPL-2.0-only."
+  },
+  "stages": {
+    "discover": "done",
+    "deploy": "pending",
+    "init": "pending",
+    "toolkit": "pending",
+    "agents": "pending",
+    "finalize": "pending"
+  },
+  "decisions": [
+    {
+      "stage": "discover",
+      "question": "Main capabilities",
+      "answer": "read any program, watch running programs, JavaScript apps and websites, full Android, file and firmware inspection, checked notes and rewrites",
+      "date": "2026-12-23"
+    },
+    {
+      "stage": "discover",
+      "question": "When is it feature complete?",
+      "answer": "Every job REA does, in far fewer commands. Left out: links to paid decompilers (Hopper, IDA, JEB, Cutter) and practice environments for training agents.",
+      "date": "2026-12-23"
+    },
+    {
+      "stage": "discover",
+      "question": "Build first",
+      "answer": "All four groups: live watching, JavaScript apps and websites, full Android, file and firmware inspectors. Order chosen by AQUA: finish the speed fix, then in that order.",
+      "date": "2026-12-23"
+    },
+    {
+      "stage": "discover",
+      "question": "When may an AI agent run a program live?",
+      "answer": "Only after a person switches it on for that project. Off by default.",
+      "date": "2026-12-23"
+    },
+    {
+      "stage": "discover",
+      "question": "When does the repository go public?",
+      "answer": "Only when feature complete.",
+      "date": "2026-12-23"
+    },
+    {
+      "stage": "discover",
+      "question": "How are the new abilities added?",
+      "answer": "As optional add-ons to the same few commands. Chosen by AQUA; a developer can change it later.",
+      "date": "2026-12-23"
+    },
+    {
+      "stage": "discover",
+      "question": "Where does it run?",
+      "answer": "On the user's own computer. Nothing to host.",
+      "date": "2026-12-23"
+    }
+  ],
+  "features": {
+    "largeSinceE2E": 0,
+    "lastE2E": {
+      "date": "",
+      "result": ""
+    },
+    "queue": [],
+    "history": []
+  }
+}
