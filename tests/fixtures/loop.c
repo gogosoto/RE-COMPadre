@@ -4,9 +4,12 @@
 #define API __declspec(dllexport) __attribute__((noinline))
 #define DATA __declspec(dllexport)
 #define nap(ms) Sleep(ms)
+#define late_secret(p) ((int (*)(int, int))(void *)GetProcAddress(LoadLibraryA(p), "secret"))
 #else
 #include <unistd.h>
 #include <sys/mman.h>
+#include <dlfcn.h>
+#define late_secret(p) ((int (*)(int, int))dlsym(dlopen(p, RTLD_NOW | RTLD_LOCAL), "secret"))
 #define API __attribute__((visibility("default"), noinline))
 #define DATA __attribute__((visibility("default")))
 #define nap(ms) usleep((ms) * 1000)
@@ -48,6 +51,7 @@ static void spawn(void) { pthread_t t; pthread_create(&t, 0, worker, 0); }
 
 int main(int c, char **v) {
     char cmd[64], old[64] = "";
+    int (*late)(int, int) = 0;                                   /* "load" loads the library named in argv[2], a copy of this same code */
     if (c < 2) { printf("%d\n", dispatch(0, 5) + dispatch(1, 2) + greet("short run") + never(0)); return 0; }
     for (int i = 0; i < 1200; i++) {
         FILE *f = fopen(v[1], "r");
@@ -62,9 +66,11 @@ int main(int c, char **v) {
             if (!strncmp(cmd, "secret", 6)) secret(7, 5);
             if (!strncmp(cmd, "patch", 5)) patch();
             if (!strncmp(cmd, "thread", 6)) spawn();
+            if (!strncmp(cmd, "load", 4) && c > 2) late = late_secret(v[2]);
             if (!strncmp(cmd, "million", 7)) for (int k = 0; k < 1000000; k++) hot(k);
             if (!strncmp(cmd, "stop", 4)) return 7;
         }
+        if (late) late(7, 5);
         printf("tick %d\n", i); fflush(stdout);
         nap(50);
     }

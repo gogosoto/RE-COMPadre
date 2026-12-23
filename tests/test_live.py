@@ -5,6 +5,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 
 import pytest
@@ -145,6 +146,37 @@ def test_what_did_that_and_reading_an_open_watch(proj):
     t = agent("watched", stop=True)[1]
     assert "secret: ran 0" in t and "still running" in t and running(t)             # nothing is told twice
     assert agent("watched")[0]
+
+
+def test_what_did_that_in_a_library_that_loads_later(proj, tmp_path):
+    from build import build
+    lib = build(str(tmp_path / ("late.dll" if NT else "late.so")), "-shared", target="x86_64-windows-gnu" if NT else "x86_64-linux-gnu", source="loop.c")
+    exe = str(proj / ("loop.exe" if NT else "loop.elf"))
+    os.makedirs(tmp_path / "lib")
+    os.chdir(tmp_path / "lib")
+    assert cli.execute(["init", lib, "--name", "late"])[0] == 0
+    ask("config", "live", "on")
+    bad, t = agent("watch", did_that=True, program=exe, argv=f'"{proj / "cmd"}" "{lib}"', seconds=1)
+    assert not bad and "quiet moment recorded: 0 of" in t, t
+    tell(proj, "load")
+    time.sleep(1)
+    t = agent("watched", stop=True)[1]
+    assert "secret  " in t and "still running" in t and running(t), t
+
+
+def test_letting_go_ends_even_when_the_program_is_already_gone():
+    class Gone:
+        def release(self):
+            w._detached("process-terminated")                                       # as Frida reports it, from its own thread
+            raise RuntimeError("script has been destroyed")
+        memory = release
+    w = live.Watch.__new__(live.Watch)
+    w.gone = w.module = None
+    w.agent = type("A", (), {"exports_sync": Gone(), "unload": lambda self: None})()
+    t = threading.Thread(target=w.stop, daemon=True)
+    t.start()
+    t.join(10)
+    assert not t.is_alive() and w.gone == "it ended by itself"
 
 
 def test_joining_a_running_program_and_the_wrong_file(proj, loop):

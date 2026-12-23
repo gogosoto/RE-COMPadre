@@ -262,7 +262,11 @@ class Watch:
         done = True
         if agent is not None:
             left = [1]
-            while left[0] and self._quietly(lambda: left.__setitem__(0, agent.exports_sync.release()), wait=30) and left[0]:
+
+            def release():                                       # it raises when the program has just ended: then nothing is left to let go of
+                left[0] = 0
+                left[0] = agent.exports_sync.release()
+            while left[0] and self._quietly(release, wait=30):
                 pass
             time.sleep(0.2)
             if self.module:
@@ -273,6 +277,8 @@ class Watch:
             done &= self._quietly(self.own.unload)
         if session is not None:
             done &= self._quietly(session.detach)
+        if self.gone not in (None, "let go"):                    # it ended or crashed meanwhile
+            return self.gone
         self.gone = "let go, and it is still running" if done else "let go. It is still inside a watched function, so the last hook leaves when that returns. It keeps running"
         return self.gone
 

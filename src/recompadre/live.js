@@ -52,7 +52,7 @@ void onProbe(GumInvocationContext *ic) { g_atomic_int_add(GUM_IC_GET_FUNC_DATA(i
 `, { recs, used, from, quota });
 
 let mod = null, hooks = [], fdata = Memory.alloc(16 * Math.max(1, C.funcs.length)), pdata = Memory.alloc(4 * Math.max(1, C.probes.length)), last = 0, waiting = [], skipped = [], armed = new Map(), threads = null, hits = {}, hitCount = 0, watch = null, off = false;
-const live = {}, following = {};
+const live = {}, following = {}, later = [];
 
 const place = p => {
   const a = ptr(p);
@@ -101,6 +101,12 @@ if (C.writes !== null) Process.setExceptionHandler(e => {
   return true;
 });
 
+function probe(a, b) {                                                 // in batches: a big program has more functions than one request can hook
+  if (mod === null) { later.push([a, b]); return; }                    // a library that is not loaded yet: install() does it
+  for (let i = a; i < b; i++) try { hooks.push(Interceptor.attach(mod.base.add(C.probes[i]), cm.onProbe, pdata.add(4 * i))); } catch (e) { skipped.push([C.probes[i], '']); }
+  Interceptor.flush();
+}
+
 function install() {
   if (C.joined) memory();                                              // before our own hooks change anything
   if (C.funcs.some(f => f.sites.length)) for (const x of Process.enumerateModules()) if (mod === null || x.path !== mod.path) Stalker.exclude(x);
@@ -115,6 +121,7 @@ function install() {
     } catch (e) { skipped.push([f.name, String(e.message || e)]); }
   });
   Interceptor.flush();
+  if (mod !== null) later.splice(0).forEach(r => probe(...r));
   if (C.writes !== null) {
     watch = C.writes.rva !== null ? (mod === null ? null : mod.base.add(C.writes.rva)) : ptr(C.writes.addr);
   }
@@ -155,11 +162,7 @@ function take(fresh, ending) {
 
 rpc.exports = {
   take,
-  probe(a, b) {                                                        // in batches: a big program has more functions than one request can hook
-    if (mod === null) return;
-    for (let i = a; i < b; i++) try { hooks.push(Interceptor.attach(mod.base.add(C.probes[i]), cm.onProbe, pdata.add(4 * i))); } catch (e) { skipped.push([C.probes[i], '']); }
-    Interceptor.flush();
-  },
+  probe,
   start() {                                                            // a paused program refuses this. Never list threads later on: that can freeze it
     if (watch !== null) threads = Process.attachThreadObserver({ onAdded: arm, onRemoved: t => { armed.delete(t.id); } });
   },
