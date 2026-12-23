@@ -26,12 +26,12 @@
   },
   "stages": {
     "discover": "done",
-    "deploy": "pending",
-    "init": "pending",
-    "toolkit": "pending",
-    "agents": "pending",
+    "deploy": "skipped: none found",
+    "init": "skipped: adapted",
+    "toolkit": "skipped: later",
+    "agents": "skipped: later",
     "finalize": "pending",
-    "adapt": "ran"
+    "adapt": "done"
   },
   "decisions": [
     {
@@ -93,6 +93,36 @@
       "question": "Secret scan",
       "answer": "env-scan found none in tracked files. History was not scanned: gitleaks is not installed.",
       "date": "2026-12-23"
+    },
+    {
+      "stage": "adapt",
+      "question": "How do changes land?",
+      "answer": "Straight to main, as the project already does.",
+      "date": "2026-12-23"
+    },
+    {
+      "stage": "adapt",
+      "question": "Spec Kit version",
+      "answer": "v1.5.1",
+      "date": "2026-12-23"
+    },
+    {
+      "stage": "adapt",
+      "question": "Should AQUA check structure?",
+      "answer": "Off.",
+      "date": "2026-12-23"
+    },
+    {
+      "stage": "adapt",
+      "question": "Which missing tooling is queued?",
+      "answer": "A smoke test, pinned packages and secret scanning.",
+      "date": "2026-12-23"
+    },
+    {
+      "stage": "adapt",
+      "question": "Toolkit and agents stages",
+      "answer": "Later. The owner asked for the speed fix next.",
+      "date": "2026-12-23"
     }
   ],
   "features": {
@@ -101,7 +131,88 @@
       "date": "",
       "result": ""
     },
-    "queue": [],
+    "queue": [
+      {
+        "id": "fast-later-answers",
+        "title": "Make later answers as fast as REA's",
+        "size": "small",
+        "weight": "T1",
+        "spec": "",
+        "branch": "",
+        "base": "",
+        "screens": []
+      },
+      {
+        "id": "smoke-test",
+        "title": "A quick test that the tool starts and answers one real question",
+        "size": "small",
+        "weight": "T0",
+        "spec": "",
+        "branch": "",
+        "base": "",
+        "screens": []
+      },
+      {
+        "id": "pinned-packages",
+        "title": "Pin the versions of the packages the tests use",
+        "size": "small",
+        "weight": "T0",
+        "spec": "",
+        "branch": "",
+        "base": "",
+        "screens": []
+      },
+      {
+        "id": "secret-scanning",
+        "title": "Scan every push for committed secrets",
+        "size": "small",
+        "weight": "T0",
+        "spec": "",
+        "branch": "",
+        "base": "",
+        "screens": []
+      },
+      {
+        "id": "live-watching",
+        "title": "Watch programs while they run",
+        "size": "large",
+        "weight": "T2",
+        "spec": "",
+        "branch": "",
+        "base": "",
+        "screens": []
+      },
+      {
+        "id": "javascript-apps-and-websites",
+        "title": "JavaScript apps and websites",
+        "size": "large",
+        "weight": "T2",
+        "spec": "",
+        "branch": "",
+        "base": "",
+        "screens": []
+      },
+      {
+        "id": "full-android",
+        "title": "Full Android: permissions, resources, signatures, phones over USB, and the REA race",
+        "size": "large",
+        "weight": "T2",
+        "spec": "",
+        "branch": "",
+        "base": "",
+        "screens": []
+      },
+      {
+        "id": "files-and-firmware",
+        "title": "File and firmware inspectors, including Apple apps",
+        "size": "large",
+        "weight": "T2",
+        "spec": "",
+        "branch": "",
+        "base": "",
+        "screens": []
+      }
+    ],
     "history": []
   },
   "deploy": {
@@ -152,5 +263,9 @@
     "branch": "aqua/adapt",
     "who": "me",
     "import": ""
+  },
+  "structure": {
+    "mode": "off",
+    "reason": "The project is small and already has a clear layout."
   }
 }
