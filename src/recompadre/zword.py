@@ -114,7 +114,6 @@ class Zword:
         self.exe, self.path, self.sha, self.base, self.work = find(), path, sha, base, work
         self.store = os.path.join(work, "zword-store-" + platform.system().lower())
         self.ready = self.store + ".json"
-        self.ahead, self.pool = {}, None
 
     def prepare(self):
         if os.path.isfile(self.ready):
@@ -174,19 +173,20 @@ class Zword:
         f = self.call("function-at", self.a(rva)).get("function")
         return self.r(f["address"]) if f else None
 
-    def prefetch(self, start):
-        """ask for the calls of a function while the decompiler is still busy with it"""
-        from concurrent.futures import ThreadPoolExecutor
-        if start not in self.ahead:
-            self.prepare()
-            self.pool = self.pool or ThreadPoolExecutor(1)
-            self.ahead[start] = self.pool.submit(self.call, "callees", self.a(start), "--detail", "full", "--limit", 128, "--offset", 0)
+    def sweep(self):
+        """start decompiling every function ahead of time, at low priority. Returns the process, or None if that is done"""
+        j = json.loads(self.raw("sweep-prepare"))
+        if not j.get("pending"):
+            return None
+        kw = {"creationflags": 0x08004000} if os.name == "nt" else {"preexec_fn": lambda: os.nice(10)}
+        return subprocess.Popen([self.exe, "sweep-run", self.sha, j["sweep_id"], "--all", "--store", self.store],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, **kw)
 
     def callees(self, start):
         """({site: {targets}}, {targets whose site list zword cut short})"""
         res, cut, off = {}, set(), 0
         while True:
-            j = self.ahead.pop(start).result() if not off and start in self.ahead else self.call("callees", self.a(start), "--detail", "full", "--limit", 128, "--offset", off)
+            j = self.call("callees", self.a(start), "--detail", "full", "--no-classes", "--limit", 128, "--offset", off)
             for c in j.get("callees", []):
                 if "address" in c:
                     t = self.r(c["address"])

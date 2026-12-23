@@ -14,8 +14,9 @@ Where they disagree, the project's rules win.
 
 ## Commands
 
-- install: `python -m pip install -e .[test]`, then `recompadre fetch` once (from `.github/workflows/test.yml`)
+- install: `python -m pip install -e .[test] -c tests/constraints.txt`, then `recompadre fetch` once (from `.github/workflows/test.yml`)
 - unit: `python -m pytest -q` (from `.github/workflows/test.yml`)
+- smoke: `python -m pytest -q -k true_claims`: opens a small program and checks real claims
 
 ## Checks
 
@@ -23,8 +24,8 @@ A change is done when every check passes. A check that is not run is named in
 every summary.
 
 - install: pass
-- unit: pass (117 tests)
-- smoke: not run, not set up (queued)
+- unit: pass (119 tests)
+- smoke: pass
 - dev, build, lint, typecheck, e2e, audit: not run, not set up
 
 Every project command, not only the checks, runs as `env CI=true <command>`.

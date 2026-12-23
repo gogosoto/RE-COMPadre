@@ -207,7 +207,7 @@ Android, Java and .NET programs are quicker still. REA needs a separate JADX pro
 
 **Too close to matter**
 
-- **Later questions.** REA answers in about 0.02 seconds once it is warmed up. We take about 0.02 seconds for something you asked before, and 0.1 to 0.3 for something new. So REA is quicker here, by less time than you can notice.
+- **Later questions.** Once warm, both answer in a few hundredths of a second: REA in 0.01 to 0.02, us in 0.02 to 0.04. While an agent is connected, we quietly decompile the rest of the program ahead of its questions. That took 4 to 42 seconds on the programs we tried.
 
 **Where REA wins**
 

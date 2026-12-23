@@ -273,6 +273,17 @@ def test_mcp_session(proj):
     assert r[4]["result"]["isError"] and "signed 32-bit number: -4" in r[5]["result"]["content"][0]["text"] and r[6]["error"]["code"] == -32601
 
 
+def test_a_program_swept_ahead_gives_the_same_answers(s, tmp_path):
+    from recompadre.zword import Zword
+    z = Zword(s.img.path, s.cfg["sha256"], s.base, str(tmp_path))
+    p = z.sweep()
+    assert p.wait(120) == 0 and z.sweep() is None                                 # and it is not done twice
+    f = s.addr("calls_calls_leaf")
+    seen = lambda a: [(x["text"], x["source"]) for x in a.decompile(f, True)["lines"]]             # noqa: E731
+    assert seen(z) == seen(s.z)
+    assert z.callees(f) == s.z.callees(f)
+
+
 def test_every_mcp_tool_builds_a_valid_command():
     sample = {"string": "1", "integer": 3, "boolean": True, "array": ["1"]}
     for n, (_, props, _, _) in mcp.TOOLS.items():

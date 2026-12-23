@@ -4,10 +4,15 @@ import io
 import json
 import re
 import sys
+import threading
 
 from . import __version__
 from .claims import SYNTAX
 from .cli import execute
+from .plain import kind_of
+from .project import Project
+from .session import Session
+from .util import Fail
 from .zword import CHANGES
 
 S, I, B, L = {"type": "string"}, {"type": "integer"}, {"type": "boolean"}, {"type": "array", "items": {"type": "string"}}
@@ -96,8 +101,27 @@ def handle(m):
     return None
 
 
+def warm_up(started):
+    """later answers are read from disk instead of being worked out while the agent waits"""
+    with contextlib.suppress(Fail, OSError, ValueError, KeyError):                  # only speed is lost
+        pr = Project.find()
+        p = Session(pr).z.sweep() if kind_of(pr.target()[1])[0] == "strict" else None
+        if p:
+            started.append(p)
+
+
 def serve(inp=None, out=None):
-    inp, out = inp or sys.stdin, out or sys.stdout
+    started = []
+    threading.Thread(target=warm_up, args=(started,), daemon=True).start()          # a big program must not delay the connection
+    try:
+        return answer(inp or sys.stdin, out or sys.stdout)
+    finally:
+        for p in started:
+            p.terminate()                                       # it continues from here next time
+            p.wait()
+
+
+def answer(inp, out):
     for line in inp:
         if not line.strip():
             continue

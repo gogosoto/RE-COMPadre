@@ -2,6 +2,7 @@
 import argparse
 import bisect
 import csv
+import functools
 import hashlib
 import io
 import json
@@ -186,9 +187,6 @@ def cmd_dec(c, a, say):
             continue
         if not c.img.is_code(r):
             raise Fail(f"{r:X} is data ({c.img.where(r)}), not code. Use `bytes` or `xrefs`.")
-        f = c.fn(r)
-        if f:
-            c.z.prefetch(f[0])
         d = c.decompile(r, a.raw)
         f, start, j = d["func"], d["start"], d["answer"]
         say(f"{c.label(start)}  (full {c.base + start:X})" + (f"  {f[0]:X}-{f[1]:X}; {f[2]}" if f else "  NO KNOWN FUNCTION START: treat as unproved"))
@@ -784,6 +782,7 @@ ASK = {"z": cmd_z, "functions": cmd_functions, "status": cmd_status, "at": cmd_a
 QUIET = {"port", "status", "selftest", "name", "check", "claim", "audit", "notes"}
 
 
+@functools.cache                                               # an agent asks thousands of times in one process
 def parser():
     p = argparse.ArgumentParser(prog="recompadre", description="RE-COMPadre: strict reverse engineering.", epilog=HELP,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)

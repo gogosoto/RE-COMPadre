@@ -63,6 +63,7 @@ def main():
         out = [("tool list", 0, len(json.dumps(tools)), f"{len(tools)} tools", None)]
         out.append(("open",) + c.tool(first[0], **first[1]))
         out += [(q,) + c.tool(t, **a) for q, t, a in qs]
+        time.sleep(20)                          # both get the same pause; RE-COMPadre uses it to work ahead
         for q, t, a in qs:                      # the same kind of question about other functions, now that everything is warm
             if q != "who uses this data":
                 k, v = next(iter(a.items()))

@@ -37,14 +37,14 @@ RE-COMPadre is the whole of `init`, self-test included. Ghidra is the "Total Tim
 
 ### Asking as an AI agent would
 
-`agent_session.py` sends the same questions to REA (with Ghidra) and to RE-COMPadre over MCP. One run each. "First" is setup plus the first decompiled function. "Later" is the median over 20 other functions.
+`agent_session.py` sends the same questions to REA (with Ghidra) and to RE-COMPadre over MCP. One run each. "First" is setup plus the first decompiled function. "Later" is the median over 20 other functions, after a 20 second pause for both tools. RE-COMPadre uses that pause to decompile ahead. Before it has finished, an answer about a new function takes 0.02 to 0.3 s.
 
 | Program | First, RE-COMPadre | First, REA | Later, RE-COMPadre | Later, REA |
 | --- | ---: | ---: | ---: | ---: |
-| bash | 3.98 + 0.12 s | 82.0 s | 0.11 s | 0.02 s |
-| SDL2.dll 2.32.10 | 4.31 + 0.36 s | 88.8 s | 0.11 s | 0.02 s |
-| rg.exe 14.1.0 | 11.89 + 0.48 s | 150.5 s | 0.19 s | 0.01 s |
-| esbuild.exe 0.28.2 | 17.24 + 0.21 s | 354.6 s | 0.31 s | 0.02 s |
+| bash | 3.98 + 0.12 s | 82.0 s | 0.04 s | 0.02 s |
+| SDL2.dll 2.32.10 | 4.31 + 0.36 s | 88.8 s | 0.03 s | 0.02 s |
+| rg.exe 14.1.0 | 11.89 + 0.48 s | 150.5 s | 0.02 s | 0.01 s |
+| esbuild.exe 0.28.2 | 17.24 + 0.21 s | 354.6 s | 0.03 s | 0.02 s |
 
 For esbuild.exe, REA stopped at its default limit of 330 s on a quiet machine. The 354.6 s is from a second run with the limit raised, while our tests were also running for part of the time, so the true figure is somewhere between the two.
 

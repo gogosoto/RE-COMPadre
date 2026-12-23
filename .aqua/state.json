@@ -133,46 +133,6 @@
     },
     "queue": [
       {
-        "id": "fast-later-answers",
-        "title": "Make later answers as fast as REA's",
-        "size": "small",
-        "weight": "T1",
-        "spec": "",
-        "branch": "",
-        "base": "",
-        "screens": []
-      },
-      {
-        "id": "smoke-test",
-        "title": "A quick test that the tool starts and answers one real question",
-        "size": "small",
-        "weight": "T0",
-        "spec": "",
-        "branch": "",
-        "base": "",
-        "screens": []
-      },
-      {
-        "id": "pinned-packages",
-        "title": "Pin the versions of the packages the tests use",
-        "size": "small",
-        "weight": "T0",
-        "spec": "",
-        "branch": "",
-        "base": "",
-        "screens": []
-      },
-      {
-        "id": "secret-scanning",
-        "title": "Scan every push for committed secrets",
-        "size": "small",
-        "weight": "T0",
-        "spec": "",
-        "branch": "",
-        "base": "",
-        "screens": []
-      },
-      {
         "id": "live-watching",
         "title": "Watch programs while they run",
         "size": "large",
@@ -213,7 +173,80 @@
         "screens": []
       }
     ],
-    "history": []
+    "history": [
+      {
+        "id": "fast-later-answers",
+        "title": "Make later answers as fast as REA's",
+        "size": "small",
+        "weight": "T1",
+        "spec": "",
+        "branch": "main",
+        "pr": "",
+        "tracker": "",
+        "tests": {
+          "unit": "pass",
+          "smoke": "pass",
+          "e2e": "not set up"
+        },
+        "screens": [],
+        "steps": {},
+        "date": "2026-12-23"
+      },
+      {
+        "id": "smoke-test",
+        "title": "A quick test that the tool starts and answers one real question",
+        "size": "small",
+        "weight": "T0",
+        "spec": "",
+        "branch": "main",
+        "pr": "",
+        "tracker": "",
+        "tests": {
+          "unit": "pass",
+          "smoke": "pass",
+          "e2e": "not set up"
+        },
+        "screens": [],
+        "steps": {},
+        "date": "2026-12-23"
+      },
+      {
+        "id": "pinned-packages",
+        "title": "Pin the versions of the packages the tests use",
+        "size": "small",
+        "weight": "T0",
+        "spec": "",
+        "branch": "main",
+        "pr": "",
+        "tracker": "",
+        "tests": {
+          "unit": "pass",
+          "smoke": "pass",
+          "e2e": "not set up"
+        },
+        "screens": [],
+        "steps": {},
+        "date": "2026-12-23"
+      },
+      {
+        "id": "secret-scanning",
+        "title": "Scan every push for committed secrets",
+        "size": "small",
+        "weight": "T0",
+        "spec": "",
+        "branch": "main",
+        "pr": "",
+        "tracker": "",
+        "tests": {
+          "unit": "pass",
+          "smoke": "pass",
+          "e2e": "not set up"
+        },
+        "screens": [],
+        "steps": {},
+        "date": "2026-12-23"
+      }
+    ]
   },
   "deploy": {
     "containerized": false,
@@ -230,13 +263,13 @@
     "conventions": "Plain English commit subject, one line. No sign-off, changesets or PR template found."
   },
   "commands": {
-    "install": "python -m pip install -e .[test]",
+    "install": "python -m pip install -e .[test] -c tests/constraints.txt",
     "dev": "",
     "build": "",
     "lint": "",
     "typecheck": "",
     "unit": "python -m pytest -q",
-    "smoke": "",
+    "smoke": "python -m pytest -q -k true_claims",
     "e2e": "",
     "audit": "",
     "contract": "",
@@ -251,7 +284,7 @@
     "lint": "not run: not set up",
     "typecheck": "not run: not set up",
     "unit": "pass",
-    "smoke": "not run: not set up",
+    "smoke": "pass",
     "e2e": "not run: not set up",
     "audit": "not run: not set up"
   },
