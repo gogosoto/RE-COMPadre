@@ -123,6 +123,36 @@
       "question": "Toolkit and agents stages",
       "answer": "Later. The owner asked for the speed fix next.",
       "date": "2026-12-23"
+    },
+    {
+      "stage": "feature",
+      "question": "Live watching: what is in the first version?",
+      "answer": "Calls, values and callers; where hidden calls go; which code changes a value; and running your own script, as REA does. File and network recording comes later.",
+      "date": "2026-12-23"
+    },
+    {
+      "stage": "feature",
+      "question": "Live watching: what happens to the program afterwards?",
+      "answer": "As REA does with Frida: let go and leave it running, never close it.",
+      "date": "2026-12-23"
+    },
+    {
+      "stage": "feature",
+      "question": "Live watching: which programs may an agent start or join?",
+      "answer": "As REA does: any program, but only after the owner switches live watching on for the project.",
+      "date": "2026-12-23"
+    },
+    {
+      "stage": "feature",
+      "question": "Live watching: what proves it works?",
+      "answer": "Test programs on Linux and Windows, plus a real open-source app.",
+      "date": "2026-12-23"
+    },
+    {
+      "stage": "feature",
+      "question": "Live watching: new package",
+      "answer": "Frida 17, optional (recompadre[live]).",
+      "date": "2026-12-23"
     }
   ],
   "features": {
@@ -138,9 +168,13 @@
         "size": "large",
         "weight": "T2",
         "spec": "",
-        "branch": "",
-        "base": "",
-        "screens": []
+        "branch": "main",
+        "base": "733b70c799d9314e0a93f58cfee795924d1fcc3f",
+        "screens": [],
+        "steps": {
+          "research": true,
+          "questions": true
+        }
       },
       {
         "id": "javascript-apps-and-websites",
