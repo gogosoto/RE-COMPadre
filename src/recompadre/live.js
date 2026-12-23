@@ -51,7 +51,7 @@ void onLeave(GumInvocationContext *ic) {
 void onProbe(GumInvocationContext *ic) { g_atomic_int_add(GUM_IC_GET_FUNC_DATA(ic, volatile gint *), 1); }
 `, { recs, used, from, quota });
 
-let mod = null, hooks = [], fdata = Memory.alloc(16 * Math.max(1, C.funcs.length)), pdata = null, last = 0, waiting = [], skipped = [], armed = new Map(), threads = null, hits = {}, hitCount = 0, watch = null, off = false;
+let mod = null, hooks = [], fdata = Memory.alloc(16 * Math.max(1, C.funcs.length)), pdata = Memory.alloc(4 * Math.max(1, C.probes.length)), last = 0, waiting = [], skipped = [], armed = new Map(), threads = null, hits = {}, hitCount = 0, watch = null, off = false;
 const live = {}, following = {};
 
 const place = p => {
@@ -114,10 +114,6 @@ function install() {
       if (f.sites.length) follow(i, new Set(f.sites), t);
     } catch (e) { skipped.push([f.name, String(e.message || e)]); }
   });
-  if (C.probes.length && mod !== null) {
-    pdata = Memory.alloc(4 * C.probes.length);
-    C.probes.forEach((r, i) => { try { hooks.push(Interceptor.attach(mod.base.add(r), cm.onProbe, pdata.add(4 * i))); } catch (e) { skipped.push([r, '']); } });
-  }
   Interceptor.flush();
   if (C.writes !== null) {
     watch = C.writes.rva !== null ? (mod === null ? null : mod.base.add(C.writes.rva)) : ptr(C.writes.addr);
@@ -153,12 +149,17 @@ function take(fresh, ending) {
     Stalker.flush();
     const seen = Object.entries(live).map(([k, c]) => { const [a, b] = k.split('>'); return [Number(a), place(b), c]; });
     const h = Object.entries(hits).map(([k, v]) => k === 'error' ? [k, v] : [place(k), ...v]);
-    const probes = pdata !== null ? Array.from(new Uint32Array(pdata.readByteArray(4 * C.probes.length))) : [];
+    const probes = C.probes.length ? Array.from(new Uint32Array(pdata.readByteArray(4 * C.probes.length))) : [];
     return { counts: C.funcs.map((_, i) => fdata.add(16 * i).readU32()), samples: r, lost, calls, seen, writes: h, full: off, probes, skipped, found: mod !== null, threads: armed.size };
 }
 
 rpc.exports = {
   take,
+  probe(a, b) {                                                        // in batches: a big program has more functions than one request can hook
+    if (mod === null) return;
+    for (let i = a; i < b; i++) try { hooks.push(Interceptor.attach(mod.base.add(C.probes[i]), cm.onProbe, pdata.add(4 * i))); } catch (e) { skipped.push([C.probes[i], '']); }
+    Interceptor.flush();
+  },
   start() {                                                            // a paused program refuses this. Never list threads later on: that can freeze it
     if (watch !== null) threads = Process.attachThreadObserver({ onAdded: arm, onRemoved: t => { armed.delete(t.id); } });
   },
@@ -166,9 +167,9 @@ rpc.exports = {
   release() {                                                          // in this order: a trap that fires after we are gone would kill the program
     off = true;
     disarm();
-    hooks.forEach(h => h.detach());
-    hooks = [];
+    hooks.splice(-2000).forEach(h => h.detach());                       // in batches, called until none are left
     Interceptor.flush();
+    return hooks.length;
   },
   dispose() {                                                          // Frida calls this when the program ends and when our own process disappears
     if (!off) send({ t: 'end', d: take(false, true) });

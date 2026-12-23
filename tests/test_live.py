@@ -98,7 +98,7 @@ def test_calls_values_callers_and_hidden_calls(proj):
     assert "dispatch: ran 2 time(s)" in t and "(0, 5) = 6" in t and "(1, 2) = 4" in t
     assert '-> "short run") = 9' in t and "(0) = -1" in t
     assert "went to" in t and "add_score, 1 time(s)" in t and "sub_score, 1 time(s)" in t
-    assert t.count("in main") == 4 and "it ended by itself" in t
+    assert t.count("called 1 time(s) from") == 4 and "it ended by itself" in t
     assert "SEEN LIVE" in ask("callers", "sub_score") and "SEEN LIVE" in ask("callees", "dispatch")
     s = Session(Project.find())
     assert claims.check(s, "seen dispatch -> sub_score")[0] == claims.TRUE
@@ -111,14 +111,14 @@ def test_calls_values_callers_and_hidden_calls(proj):
 
 def test_a_busy_function_is_counted_in_full_and_the_program_is_left_running(proj):
     (proj / "cmd").write_text("million")
-    t = ask("watch", "hot", "--with", f'"{proj / "cmd"}"' if NT else str(proj / "cmd"), "--seconds", "4", "--samples", "3")
+    t = ask("watch", "hot", "--with", f'"{proj / "cmd"}"', "--seconds", "4", "--samples", "3")
     n = int(t.split("hot: ran ")[1].split()[0].replace(",", ""))
     assert n >= 1_000_000 and n % 1000 == 0 or n > 1_000_000
     assert len(t) < 2500 and "still running" in t and running(t)
 
 
 def test_who_changes_this_value(proj):
-    t = ask("watch", "--writes", "score", "--with", f'"{proj / "cmd"}"' if NT else str(proj / "cmd"), "--seconds", "2")
+    t = ask("watch", "--writes", "score", "--with", f'"{proj / "cmd"}"', "--seconds", "2")
     lines = [x for x in t.splitlines() if "time(s) so far by" in x]
     assert len(lines) == 2 and "add_score" in t and "sub_score" in t
     assert running(t)                                                               # an armed trap would have killed it
@@ -126,7 +126,7 @@ def test_who_changes_this_value(proj):
 
 def test_a_thread_that_starts_later_is_watched_too(proj):
     ask("config", "live", "on")
-    agent("watch", writes="score", argv=f'"{proj / "cmd"}"' if NT else str(proj / "cmd"), seconds=1)
+    agent("watch", writes="score", argv=f'"{proj / "cmd"}"', seconds=1)
     tell(proj, "thread")
     time.sleep(1)
     t = agent("watched", stop=True)[1]
@@ -135,7 +135,7 @@ def test_a_thread_that_starts_later_is_watched_too(proj):
 
 def test_what_did_that_and_reading_an_open_watch(proj):
     ask("config", "live", "on")
-    bad, t = agent("watch", did_that=True, functions=["secret"], argv=f'"{proj / "cmd"}"' if NT else str(proj / "cmd"), seconds=2)
+    bad, t = agent("watch", did_that=True, functions=["secret"], argv=f'"{proj / "cmd"}"', seconds=2)
     assert not bad and "quiet moment recorded" in t and "secret: ran 0" in t
     assert agent("watch", functions=["hot"])[0]                                     # one at a time
     tell(proj, "secret")
@@ -166,7 +166,7 @@ def test_joining_a_running_program_and_the_wrong_file(proj, loop):
 
 
 def test_code_that_changes_itself_is_noticed(proj):
-    a = f'"{proj / "cmd"}"' if NT else str(proj / "cmd")
+    a = f'"{proj / "cmd"}"'
     assert "not what the file says" not in ask("watch", "dispatch", "--with", a, "--seconds", "1")
     (proj / "cmd").write_text("patch")
     t = ask("watch", "dispatch", "--with", a, "--seconds", "2")
@@ -175,14 +175,14 @@ def test_code_that_changes_itself_is_noticed(proj):
 
 def test_my_own_script(proj):
     (proj / "s.js").write_text("send({hello: Process.mainModule.name}); setTimeout(() => { nope(); }, 100);")
-    t = ask("watch", "--script", "s.js", "--with", f'"{proj / "cmd"}"' if NT else str(proj / "cmd"), "--seconds", "1")
+    t = ask("watch", "--script", "s.js", "--with", f'"{proj / "cmd"}"', "--seconds", "1")
     assert '"hello"' in t and "ERROR line 1" in t and "SHA-256" in t and "still running" in t
 
 
 def test_real_inputs_come_first_when_a_rewrite_is_tested(proj):
     from recompadre.versions import real
     (proj / "cmd").write_text("secret")
-    ask("watch", "secret", "--with", f'"{proj / "cmd"}"' if NT else str(proj / "cmd"), "--seconds", "1")
+    ask("watch", "secret", "--with", f'"{proj / "cmd"}"', "--seconds", "1")
     s = Session(Project.find())
     assert list(real(s, s.addr("secret"), ["i32", "i32"]))[0] == ["0x7", "0x5"]
     assert not list(real(s, s.addr("secret"), ["buf16"]))
@@ -190,7 +190,7 @@ def test_real_inputs_come_first_when_a_rewrite_is_tested(proj):
 
 def test_the_program_survives_when_we_are_killed(proj):
     code = "import sys; from recompadre import cli; print(cli.execute(['watch', '--writes', 'score', 'dispatch', '--with', sys.argv[1], '--seconds', '60']))"
-    p = subprocess.Popen([sys.executable, "-c", code, f'"{proj / "cmd"}"' if NT else str(proj / "cmd")], env={**os.environ, "PYTHONPATH": os.path.join(HERE, "..", "src")})
+    p = subprocess.Popen([sys.executable, "-c", code, f'"{proj / "cmd"}"'], env={**os.environ, "PYTHONPATH": os.path.join(HERE, "..", "src")})
     name = "loop.exe" if NT else "loop.elf"
     for _ in range(100):
         time.sleep(0.2)

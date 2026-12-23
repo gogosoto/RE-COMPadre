@@ -133,6 +133,11 @@ class Watch:
         finally:
             if spawned:
                 self._quietly(frida.resume, self.pid)
+        t = time.time()
+        for i in range(0, len(self.probes), 2000):
+            if self.gone or time.time() - t > 60 or not self._quietly(lambda: self.agent.exports_sync.probe(i, min(i + 2000, len(self.probes))), wait=30):
+                self.left_out += len(self.probes) - i
+                break
         if w:
             time.sleep(0.05)
             self._quietly(lambda: self.agent.exports_sync.start())
@@ -176,9 +181,10 @@ class Watch:
     def _probes(self):
         """a function is left out when the first bytes, which Frida replaces, are too few or are jumped to from inside it"""
         ix = self.s.ix
-        for a, b, p in zip(ix.fstart, ix.fend, ix.fparent):
+        for a, b, p in sorted(zip(ix.fstart, ix.fend, ix.fparent), key=lambda x: x[0] - x[1]):
             if a == p:
-                if b - a < 16 or any(x[2] in CODE_KINDS for x in ix.to(a + 1, a + 16)):
+                # shortcut: Frida needs about 100 s to drop 80,000 hooks, and four times that for twice as many. Raise this if that improves
+                if len(self.probes) >= 80000 or b - a < 16 or any(x[2] in CODE_KINDS for x in ix.to(a + 1, a + 16)):
                     self.left_out += 1
                 else:
                     self.probes.append(a)
@@ -255,7 +261,9 @@ class Watch:
         agent, session = getattr(self, "agent", None), getattr(self, "session", None)
         done = True
         if agent is not None:
-            self._quietly(lambda: agent.exports_sync.release())
+            left = [1]
+            while left[0] and self._quietly(lambda: left.__setitem__(0, agent.exports_sync.release()), wait=30) and left[0]:
+                pass
             time.sleep(0.2)
             if self.module:
                 self.leaving = True
@@ -437,7 +445,7 @@ class Watch:
         if len(new) > 40:
             say(f"  and {len(new) - 40} more. Do ordinary things during the quiet moment to shorten this list")
         self.quiet |= set(self.prints)
-        say(f"limits: {self.left_out + len([1 for x in d['skipped'] if not x[1]]):,} short or unsafe function(s) were left out, and other libraries are not covered")
+        say(f"limits: {self.left_out + len([1 for x in d['skipped'] if not x[1]]):,} function(s) were left out as too short, unsafe to hook or too many, and other libraries are not covered")
 
     def _save(self, calls, samples):
         day, p = time.strftime("%Y-%m-%d"), _mine(self.s.cfg["sha256"] + ".json")
@@ -452,15 +460,22 @@ class Watch:
             atomic(p, json.dumps(j))
 
     def ending(self, say):
-        how = self.stop()
+        t = threading.Thread(target=self.stop)
+        t.start()
+        t.join(20)
+        if t.is_alive():
+            say(f"process {self.pid}: letting go of {len(self.probes):,} hooks in the background, which can take a minute or two. It keeps running and can be used. Its code was not compared with the file")
+            return
         d = self.differs()
         if d:
             say(f"WARNING: the running code is not what the file says in {len(d)} place(s): " + ", ".join(self.s.label(r) for r in d[:8]) + ". Something patched or unpacked it, so answers from the file may not fit there.")
-        say(f"process {self.pid}: {how}")
+        say(f"process {self.pid}: {self.gone}")
 
 
 def words(text):
     try:
-        return shlex.split(text or "", posix=os.name != "nt")
+        if os.name == "nt":                                      # a backslash is part of a path there
+            return [x[1:-1] if len(x) > 1 and x[0] == x[-1] == '"' else x for x in shlex.split(text or "", posix=False)]
+        return shlex.split(text or "")
     except ValueError as e:
         raise Fail(f"--with could not be read: {e}")
