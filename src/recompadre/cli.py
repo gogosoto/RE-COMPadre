@@ -980,9 +980,10 @@ def execute(argv):
                 c = plain.Plain(pr, n)
                 say(f"added '{n}': {c.name}, {c.what}, SHA-256 {c.cfg['sha256']}")
                 plain.run(c, argparse.Namespace(cmd="status"), say)
-                if c.kind in ("dex", "java", "net", "js"):
+                if c.kind in ("dex", "java", "net", "js", "wasm"):
                     return plain.run(c, argparse.Namespace(cmd="selftest", sample=25, seed=1), say) or 0, "\n".join(say.lines)
-                say(plain.ONE)
+                if c.kind != "jsc":
+                    say(plain.ONE)
                 return 0, "\n".join(say.lines)
             c = Session(pr, n)
             say(f"added '{n}': {c.img.name}, SHA-256 {c.cfg['sha256']}")

@@ -221,3 +221,51 @@ def test_an_agent_can_ask_for_the_map(here):
     r = mcp.handle({"id": 1, "method": "tools/call", "params": {"name": "map", "arguments": {"text": "clipboard"}}})
     assert not r["isError"] and "clipboard:copy" in r["content"][0]["text"]
     assert "save" not in mcp.TOOLS                                                  # writing files is for a person
+
+
+WASM_C = """
+#define OUT(n) __attribute__((import_module("env"), import_name(n)))
+#define API(n) __attribute__((export_name(n), noinline))
+OUT("log") void log_text(const char *s, int n);
+OUT("now") double now(void);
+int score;
+API("add") int add(int a, int b) { score += a; return a * 3 + b; }
+API("greet") void greet(int n) { log_text(n > 3 ? "hello partner" : "so long", n); }
+static int twice(int x) { return add(x, x); }
+static int thrice(int x) { return add(x, 2 * x); }
+int (*volatile table[2])(int) = {twice, thrice};
+API("pick") int pick(int i) { return table[i & 1](i) + (int)now(); }
+API("order") int order(int *p) { int a = p[0]; p[0] = 9; int b = p[0]; return a - b; }
+"""
+
+
+def test_webassembly_is_read_twice(here, monkeypatch, tmp_path):
+    from recompadre import zword
+    pytest.importorskip("ziglang")
+    monkeypatch.undo()
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("RECOMPADRE_ZWORD", zword.find())
+    (tmp_path / "t.c").write_text(WASM_C)
+    subprocess.run([sys.executable, "-m", "ziglang", "cc", "-target", "wasm32-freestanding", "-O2", "-Wl,--no-entry", "-nostdlib", "-o", "t.wasm", "t.c"], check=True)
+    assert "both readers agree in 6 random functions" in ask("init", "t.wasm")
+    assert re.search(r"env::log\(\(p0 > 3\) \? 0x\w+ /\* 'hello partner' \*/ : 0x\w+ /\* 'so long' \*/, p0\);", ask("dec", "greet"))
+    assert "table[" in ask("dec", "pick")
+    t = ask("dec", "order")                                                         # the old value is read before the new one is written
+    assert re.search(r"(\w+) = i32\[p0\];\n.*i32\[p0\] = 9;", t) and ("- 9" in t or "+ -9" in t), t
+    m = ask("map")
+    assert "env::now  function () -> f64" in m and "pick  function (i32) -> i32" in m and "in the call table (2)" in m
+    assert "twice" in ask("callers", "add") and "1 place(s) call something with the same inputs" in ask("callers", "thrice")
+    assert ask("claim", "calls greet -> env::log").startswith("TRUE") and ask("claim", "calls greet -> add", code=1).startswith("FALSE")
+    assert "hello partner" in ask("strings", "partner")
+    d = (tmp_path / "t.wasm").read_bytes()
+    for cut in (9, 40, len(d) // 2):
+        (tmp_path / f"c{cut}.wasm").write_bytes(d[:cut])
+        assert cli.execute(["add", f"c{cut}.wasm"])[0] in (0, 1, 2)
+
+
+def test_compiled_javascript_shows_its_texts_and_claims_no_more(here):
+    d = struct.pack("<6I", 0xC0DE0688, 0x11223344, 120, 0x55667788, 200, 0) + b"\0\1sendMessage\0\0" + "wide text".encode("utf-16-le") + b"\0\0"
+    (here / "a.jsc").write_bytes(d)
+    assert "compiled JavaScript (V8)" in ask("init", "a.jsc", "--name", "c")
+    assert "sendMessage" in ask("strings", "send") and "wide text" in ask("strings", "WIDE", "-i")
+    assert "not decompiled" in ask("dec", "x", code=2)

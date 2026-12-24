@@ -330,11 +330,12 @@ def test_other_kinds_of_program_answer_to_the_same_commands(tmp_path, monkeypatc
     ask("add", "A.class", "--name", "cls")
     ask("add", "a.jar", "--name", "jar")
     t = ask("dec", "0")
-    assert t.startswith("ONE ENGINE") and "i32_add" in t and "[E-" in t
+    assert "both readers agree on all 4 instructions" in t and "return p0 + p1;" in t and "[E-" in t
+    assert "wasm_pseudocode" in ask("z", "wasm-decompile", "0")
     for n in ("cls", "jar"):
         assert "p.A::f(int, int)" in ask("-t", n, "functions")
         assert "return l0 + l1" in ask("-t", n, "dec", "f")
-    code, out = cli.execute(["xrefs", "0"])
+    code, out = cli.execute(["asm", "0"])
     assert code and "does not work on a WebAssembly module yet" in out
 
 
