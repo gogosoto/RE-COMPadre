@@ -18,7 +18,7 @@ import time
 import urllib.parse
 import urllib.request
 
-from .util import Fail, clean
+from .util import Fail, clean, roomy
 
 SECRET = re.compile(r"(?i)(token|secret|passw|pwd|auth|session|sess|sig|key|code|jwt|otp|credential)")
 LIMIT = 256 << 20
@@ -238,8 +238,8 @@ class Names:
             from . import js, jsfiles
             f = jsfiles.Files.__new__(jsfiles.Files)
             f.list, f.skipped, f.notes = [(name if name.endswith(jsfiles.CODE) else name + ".js", len(b), lambda: b)], 0, []
-            r = js.Reader(f)
-            r.finish()
+            r = roomy(js.Reader, f)
+            roomy(r.finish)
             self.fns = [(x.a, x.z, r.full[i]) for i, x in enumerate(r.fns)]
         self.fns.sort(key=lambda x: (x[0], -x[1]))
         self.starts = [x[0] for x in self.fns]

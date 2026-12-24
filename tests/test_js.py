@@ -209,11 +209,15 @@ def test_versions_are_compared_without_squashed_names(here):
 def test_hostile_code_ends_in_an_answer(here):
     (here / "deep.js").write_text("x(" + "[" * 60000 + "]" * 60000 + ")")
     (here / "chain.js").write_text("function f(){return " + "+".join(["g()"] * 30000) + "}")
+    (here / "nest.js").write_text("function n(){return " + "f(" * 20000 + ")" * 20000 + "}\nfunction m(){" + "if(a)" * 20000 + "b()}")
+    (here / "pat.js").write_text("let " + "[" * 20000 + "a" + "]" * 20000 + "=b;")
     (here / "broken.js").write_text("function ok(){ good() } function ( { ; } }} \x1b[31mclass")
     (here / "loop.js").write_text("var a=b,b=a;a();class A extends A{x(){super.x()}}new A().x()\nmodule.exports=require('./loop')")
     r = subprocess.run([sys.executable, "-m", "recompadre", "init", ".", "--name", "h"], capture_output=True, text=True, encoding="utf-8", timeout=120, env={**os.environ, "PYTHONPATH": os.path.dirname(os.path.dirname(js.__file__))})
     assert r.returncode in (0, 1) and "methods" in r.stdout and "\x1b" not in r.stdout, r.stdout[-500:] + r.stderr[-500:]
-    assert "good" in ask("callees", "ok")
+    assert "good" in ask("callees", "ok") and "pat.js is nested too deep" in ask("map")
+    for n in ("deep.js::(module)", "chain.js::f", "nest.js::n", "nest.js::m"):
+        assert "ERROR" not in ask("dec", n)
 
 
 def test_crafted_files_neither_crash_nor_hang(here, tmp_path):

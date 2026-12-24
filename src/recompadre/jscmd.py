@@ -5,11 +5,10 @@ import json
 import os
 import random
 import re
-import sys
 
 from . import jsfiles, jsread
 from .js import Map
-from .util import Fail, clean
+from .util import Fail, clean, roomy
 
 JSX = "it contains JSX (HTML-like tags), which only one of the two readers understands"
 KNOWN = "worked out by following names in the code. `*.save` is a method called save on something that cannot be identified, `?x` a variable whose value is not known"
@@ -22,14 +21,10 @@ def span(c, i):
 
 def deep(f, *a, **k):
     """squashed code can be nested very deep"""
-    old = sys.getrecursionlimit()
-    sys.setrecursionlimit(max(old, 9000))
     try:
-        return f(*a, **k)
+        return roomy(f, *a, **k)
     except RecursionError:
         raise jsread.Lost("it is nested too deep")
-    finally:
-        sys.setrecursionlimit(old)
 
 
 def is_method(s):

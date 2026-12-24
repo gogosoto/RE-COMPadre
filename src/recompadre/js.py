@@ -9,14 +9,13 @@ import hashlib
 import json
 import os
 import re
-import sys
 
 import tree_sitter_javascript
 from tree_sitter import Language, Parser
 
 from . import jsfiles
 from .managed import Code, Method, Use
-from .util import Fail, atomic, clean
+from .util import Fail, atomic, clean, roomy
 
 LANG = Language(tree_sitter_javascript.language())
 KIND = [LANG.node_kind_for_id(i) for i in range(LANG.node_kind_count)]
@@ -122,7 +121,11 @@ class Reader:
         top.up, top.names, top.home, top.fn = None, {}, top, None
         f = self._fn(root, top, "", None, m, i)
         m.fn, top.fn = f, f
-        self.walk(i, b, root, top, f, m)
+        try:
+            self.walk(i, b, root, top, f, m)
+        except RecursionError:
+            self.errors += 1
+            self.info["unknown"].append(f"{clean(name)} is nested too deep and was read only in part")
 
     def _fn(self, node, scope, name, up, mod, asset, nat=None):
         f = Fn()
@@ -347,7 +350,7 @@ class Reader:
                 name, nat = literal(h) or text(h), h.start_byte
             elif hint[0] == "arg":
                 w = re.sub(r"[^\w$]", "", re.split(r"[.\[(]", hint[1])[-1]) or "a_call"
-                name = f"in_{w}" + (f"_{re.sub(r'[^\w-]+', '_', hint[2])[:30]}" if hint[2] else "")
+                name = f"in_{w}" + ("_" + re.sub(r"[^\w-]+", "_", hint[2])[:30] if hint[2] else "")
             elif hint[0] == "class":
                 name = text(hint[1]) if hint[1] is not None else ""
         if hint and hint[0] == "class":
@@ -1418,16 +1421,16 @@ def load(path, sha):
             return Js(files, json.load(f))
     except (OSError, ValueError):
         pass
-    old, tidy = sys.getrecursionlimit(), gc.isenabled()
-    sys.setrecursionlimit(max(old, 6000))
+    tidy = gc.isenabled()
     gc.disable()                                                 # millions of small objects, all still in use: looking for garbage takes a third of the time
     try:
-        r = Reader(files)
+        r = roomy(Reader, files)
         if not r.assets:
             raise Fail("no JavaScript was found in it" + (f" ({r.files.skipped} files in node_modules were not read)" if r.files.skipped else ""))
-        uses = r.finish()
+        uses = roomy(r.finish)
+    except RecursionError:
+        raise Fail("this code is nested too deep to be read")
     finally:
-        sys.setrecursionlimit(old)
         if tidy:
             gc.enable()
     j = {"assets": [a["name"] for a in r.assets], "errors": r.errors, "info": r.info,

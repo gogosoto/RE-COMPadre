@@ -2,6 +2,8 @@
 import json
 import os
 import re
+import sys
+import threading
 import time
 
 
@@ -18,6 +20,29 @@ def quoted(s, most=160):
     """text from a program between quotes: other alphabets stay readable, but nothing that steers a terminal or hides the order of the letters"""
     t = json.dumps(s[:most], ensure_ascii=False)
     return "".join(c if c.isprintable() else f"\\u{ord(c):04x}" for c in t)
+
+
+def roomy(f, *a, **k):
+    """run f with room for code that is nested very deep. Older Pythons keep calls on the thread's own stack, 1 MB on some systems, and would crash"""
+    out = []
+
+    def run():
+        try:
+            out.append((True, f(*a, **k)))
+        except BaseException as e:                               # handed on to the caller below
+            out.append((False, e))
+    limit, size = sys.getrecursionlimit(), threading.stack_size(256 << 20)
+    try:
+        sys.setrecursionlimit(max(limit, 9000))
+        t = threading.Thread(target=run)
+        t.start()
+    finally:
+        threading.stack_size(size)
+    t.join()
+    sys.setrecursionlimit(limit)
+    if out[0][0]:
+        return out[0][1]
+    raise out[0][1]
 
 
 def atomic(path, data):
