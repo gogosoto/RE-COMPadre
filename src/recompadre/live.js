@@ -175,9 +175,11 @@ rpc.exports = {
     return hooks.length;
   },
   dispose() {                                                          // Frida calls this when the program ends and when our own process disappears
-    if (!off) send({ t: 'end', d: take(false, true) });
+    try { if (!off) send({ t: 'end', d: take(false, true) }); } catch (e) { }
     off = true;
+    const traps = armed.size;
     disarm();
+    if (traps) Thread.sleep(0.2);                                      // a write that is under way still ends in our handler, and not in a crash
   }
 };
 

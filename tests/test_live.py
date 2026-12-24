@@ -223,12 +223,12 @@ def test_real_inputs_come_first_when_a_rewrite_is_tested(proj):
 def test_the_program_survives_when_we_are_killed(proj):
     code = "import sys; from recompadre import cli; print(cli.execute(['watch', '--writes', 'score', 'dispatch', '--with', sys.argv[1], '--seconds', '60']))"
     p = subprocess.Popen([sys.executable, "-c", code, f'"{proj / "cmd"}"'], env={**os.environ, "PYTHONPATH": os.path.join(HERE, "..", "src")})
-    name = "loop.exe" if NT else "loop.elf"
-    for _ in range(100):
+    name, out = "loop.exe" if NT else "loop.elf", None
+    for _ in range(300):                                                           # until it really runs: it is started first, and let go on once the watch is in place
         time.sleep(0.2)
-        if live.programs(name):
+        out = out or next((proj / "home").rglob("*-output.txt"), None)
+        if out and "tick 5" in out.read_text(errors="replace"):
             break
-    time.sleep(2)
     p.kill()
     p.wait()
     time.sleep(2)
