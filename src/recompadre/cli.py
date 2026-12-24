@@ -50,6 +50,12 @@ watch it run (optional extra: pip install frida)
   watch --script FILE      run your own Frida script inside the program
        --pid N | --program FILE --with "ARGS"     join a running program, or start another one
   programs [TEXT]          running programs and their numbers
+watch a web page (needs Chrome, Edge or Chromium; nothing else)
+  watch --page ADDRESS     what it loads and sends, and which function did it     (--hidden, --shot FILE.png, --scripts DIR)
+  watch --page ADDRESS FUNC...   each run of a function: what went in, who called it
+        --do "click #buy" --do "type #q shoes" --do "press Enter" --do "wait .done" --do "listeners #buy"
+        --did-that         which functions ran only for these steps, or for what you do
+        --port N [--tab TEXT]    join a browser or Electron app started with --remote-debugging-port=N, or Node.js with --inspect=N
   config live on|off       may AI agents do this from this project? off until you say so
 prove
   claim TEXT               check one claim, e.g. claim "calls 1040 -> Sleep"
@@ -654,6 +660,50 @@ def cmd_same(c, a, say):
     return 0
 
 
+def web_watch(a, say):
+    """watch a page, an Electron window or a Node.js program. A project is not needed, but its names are used when a script is the very same file"""
+    from . import js, web
+    if live.OPEN:
+        raise Fail("a watch is already open. Read it with `watched`, or end it with `watched --stop`")
+    model = None
+    try:
+        pr = Project.find()
+        _, path, t, _ = pr.target(a.target)
+        if plain.kind_of(path)[0] == "js":
+            model = js.load(path, t["sha256"])
+    except Fail:
+        pass
+    w = web.Watch(model, a.page, a.port, a.tab, a.functions, a.did_that, a.hidden, a.do or ())
+    say(("opened " + web.clean(w.title) + " in a temporary browser of its own" if w.own else "joined " + web.clean(w.title or w.kind)))
+    try:
+        if not a.do and not a.did_that:
+            t = time.time()
+            while time.time() - t < a.seconds and not w.gone:
+                w.take()
+                time.sleep(0.2)
+        w.read(say)
+        if a.did_that and a.do:
+            w.steps(a.do)
+            w.read(say)
+        if a.keep and not w.gone:
+            live.OPEN.append(w)
+            say("still watching. Use the page, or give steps, then ask `watched`. End it with `watched --stop`")
+        elif a.did_that and not a.do and not w.gone:
+            print("\n".join(say.lines) + "\nDo it now, then press Enter.", file=sys.stderr, flush=True)
+            sys.stdin.readline()
+            w.read(say)
+        if a.shot:
+            w.shot(a.shot)
+            say(f"picture of the page: {a.shot}")
+        if a.scripts:
+            say(f"saved {w.save(a.scripts)} script(s) to {a.scripts}. Open them with: recompadre add {a.scripts}")
+    except (web.Refused, FileExistsError) as e:
+        raise Fail(f"{e}")
+    finally:
+        if w not in live.OPEN:
+            w.ending(say)
+
+
 def cmd_watch(c, a, say):
     if live.OPEN:
         raise Fail("a watch is already open. Read it with `watched`, or end it with `watched --stop`")
@@ -685,6 +735,10 @@ def cmd_watched(c, a, say):
     if not live.OPEN:
         raise Fail("no watch is open. `watch ... --keep` leaves one open while an agent is connected")
     w = live.OPEN[0]
+    if a.do:
+        if not hasattr(w, "steps"):
+            raise Fail("steps work on web pages only")
+        w.steps(a.do)
     w.read(say)
     if a.stop or w.gone:
         live.OPEN.clear()
@@ -897,8 +951,9 @@ def parser():
     add("show", pos("id"))
     add("z", pos("zcmd"), pos("args", nargs=argparse.REMAINDER))
     add("watch", pos("functions", nargs="*"), (("--writes",), {}), num("--size", d=4), (("--script",), {}), flag("--did-that"), (("--pid",), {"type": int}), (("--program",), {}), (("--with",), {"dest": "argv"}),
-        num("--seconds", d=10), num("--samples", d=5), flag("--keep"))
-    add("watched", flag("--stop"))
+        num("--seconds", d=10), num("--samples", d=5), flag("--keep"),
+        (("--page",), {}), (("--port",), {"type": int}), (("--tab",), {}), (("--do",), {"action": "append"}), flag("--hidden"), (("--shot",), {}), (("--scripts",), {}))
+    add("watched", flag("--stop"), (("--do",), {"action": "append"}))
     add("programs", pos("text", nargs="?"))
     add("mcp")
     return p
@@ -951,6 +1006,9 @@ def execute(argv):
         if a.cmd == "show":
             j = Project.find().evidence(a.id)
             return 0, f"{j['at']}  [{j['target']}]  recompadre {' '.join(j['args'])}\n{j['out']}"
+        if a.cmd == "watch" and (a.page or a.port) or a.cmd == "watched" and live.OPEN and hasattr(live.OPEN[0], "steps"):
+            web_watch(a, say) if a.cmd == "watch" else cmd_watched(None, a, say)
+            return 0, "\n".join(say.lines)
         pr = Project.find()
         if plain.kind_of(pr.target(a.target)[1])[0] != "strict":
             c = plain.Plain(pr, a.target)

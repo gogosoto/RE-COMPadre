@@ -44,8 +44,10 @@ TOOLS = {
               "Write RVAs as @12D0. One engine only: check anything important with claim.", {"zcmd": S, "args": L}, ["zcmd"], ["zcmd", "args"]),
     "watch": ("Start the program (or join one with pid) and see functions run: inputs, results, callers, and where hidden calls go. writes: which code changes an address. did_that: which functions run only during one action. "
               "script: path of a Frida script to run inside the program. Leaves the watch open; the person can then use the program. The program really runs, with the person's rights.",
-              {"functions": L, "writes": ADDR, "size": I, "did_that": B, "script": S, "pid": I, "program": S, "argv": S, "seconds": I, "samples": I}, [], ["functions"]),
-    "watched": ("What the open watch saw since you last asked. stop ends it and leaves the program running.", {"stop": B}, [], []),
+              {"functions": L, "writes": ADDR, "size": I, "did_that": B, "script": S, "pid": I, "program": S, "argv": S, "seconds": I, "samples": I,
+               "page": {"type": "string", "description": "a web address to open in a temporary browser and watch: requests with the function that sent each one"}, "port": {"type": "integer", "description": "join a browser, Electron app or Node.js on this debugging port"},
+               "tab": S, "do": {"type": "array", "items": S, "description": "steps on the page: click SELECTOR, type SELECTOR TEXT, press KEY, wait SELECTOR, open ADDRESS, listeners SELECTOR"}, "hidden": B}, [], ["functions"]),
+    "watched": ("What the open watch saw since you last asked. do: more steps on a page first. stop ends it; a program or page that was joined stays open.", {"stop": B, "do": L}, [], []),
     "programs": ("Running programs and their numbers, optionally those whose name contains some text.", {"text": S}, [], ["text"]),
     "show": ("Reprint an earlier answer by its evidence ID.", {"id": S}, ["id"], ["id"]),
 }
@@ -77,6 +79,8 @@ def to_argv(name, args):
             continue
         if v is True:
             argv.append("--" + k.replace("_", "-"))
+        elif isinstance(v, list):
+            argv += [f"--{k}={x}" for x in v]
         elif v is not False:
             argv.append(f"--{'with' if k == 'argv' else k.replace('_', '-')}={v}")
     for k in order:

@@ -278,6 +278,12 @@ def spot(c, u):
     return "{}:{}".format(*w(u.method, u.at)) if w else f"+{u.at}"
 
 
+def safe(name):
+    """a path from inside a program, as parts that are safe on every system. Never leads out of the folder it is put in"""
+    ps = [re.sub(r'[<>:"|?*\x00-\x1f\\]', "_", p).rstrip(". ")[:100] or "_" for p in name.split("/") if p not in ("", ".", "..")][-12:] or ["file"]
+    return ["_" + p if re.fullmatch(r"(?i)(con|prn|aux|nul|com\d|lpt\d)(\..*)?", p) else p for p in ps]
+
+
 def save(c, a, say):
     d = os.path.abspath(a.dir)
     if os.path.lexists(d) and (os.path.islink(d) or not os.path.isdir(d) or os.listdir(d)):
@@ -285,8 +291,7 @@ def save(c, a, say):
     code, used, n, plain, orig = c.code, set(), 0, 0, 0
 
     def put(folder, name, data):
-        ps = [re.sub(r'[<>:"|?*\x00-\x1f\\]', "_", p).rstrip(". ")[:100] or "_" for p in name.split("/") if p not in ("", ".", "..")] or ["file"]
-        ps = ["_" + p if re.fullmatch(r"(?i)(con|prn|aux|nul|com\d|lpt\d)(\..*)?", p) else p for p in ps]
+        ps = safe(name)
         stem, dot, end = ps[-1].rpartition(".")
         if not dot or end not in ("js", "mjs", "cjs", "jsx", "ts", "tsx", "vue", "svelte", "json", "css"):
             stem, end = ps[-1], "js"
