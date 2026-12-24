@@ -25,6 +25,7 @@ VOLATILE = (0, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12)                  # a call may ch
 
 class Image(Base):
     kind, arch = "console", "ppc"
+    order, machine, what = ">", 20, "PowerPC"                   # a subclass reads another console's processor
     found = "found by following the code"
     survives = vector_saved = frozenset()
 
@@ -36,12 +37,12 @@ class Image(Base):
         self._ptrs = self._funcs = None
 
     def _headers(self):
-        d = self.d
-        if d[:7] != b"\x7fELF\x01\x02\x01" or struct.unpack_from(">H", d, 18)[0] != 20:
-            raise Fail(f"{self.name} is not a 32-bit PowerPC program")
-        self.entry, ph, sh = struct.unpack_from(">III", d, 24)
-        pes, pn, ses, sn, sx = struct.unpack_from(">HHHHH", d, 42)
-        raw = [struct.unpack_from(">10I", d, sh + ses * i) for i in range(min(sn, 4096))] if sh and sh + ses * sn <= len(d) else []
+        d, o = self.d, self.order
+        if d[:7] != b"\x7fELF\x01" + (b"\x02" if o == ">" else b"\x01") + b"\x01" or struct.unpack_from(o + "H", d, 18)[0] != self.machine:
+            raise Fail(f"{self.name} is not a 32-bit {self.what} program")
+        self.entry, ph, sh = struct.unpack_from(o + "III", d, 24)
+        pes, pn, ses, sn, sx = struct.unpack_from(o + "HHHHH", d, 42)
+        raw = [struct.unpack_from(o + "10I", d, sh + ses * i) for i in range(min(sn, 4096))] if sh and sh + ses * sn <= len(d) else []
         names = raw[sx][4] if sx < len(raw) else 0
         self.shdr, self.sections = raw, []
         for n, ty, fl, va, off, sz, *_ in raw:
@@ -51,7 +52,7 @@ class Image(Base):
                 self.sections.append(Section(nm or f"section{len(self.sections)}", va, sz, off, 0 if ty == 8 else min(sz, max(0, len(d) - off)), (EXEC if fl & 4 else 0) | (WRITABLE if fl & 1 else 0)))
         if not self.sections:
             for i in range(min(pn, 256)):
-                t, off, va, _, fs, ms, fl, _ = struct.unpack_from(">8I", d, ph + pes * i)
+                t, off, va, _, fs, ms, fl, _ = struct.unpack_from(o + "8I", d, ph + pes * i)
                 if t == 1 and ms:
                     self.sections.append(Section(f"segment{i}", va, ms, off, min(fs, max(0, len(d) - off)), (EXEC if fl & 1 else 0) | (WRITABLE if fl & 2 else 0)))
         if not self.sections:
@@ -76,7 +77,7 @@ class Image(Base):
             if ty == 2 and link < len(self.shdr):
                 st = self.shdr[link][4]
                 for i in range(min(sz // 16, 1 << 20)):
-                    nm, v, _, info, _, shndx = struct.unpack_from(">IIIBBH", d, off + 16 * i)
+                    nm, v, _, info, _, shndx = struct.unpack_from(self.order + "IIIBBH", d, off + 16 * i)
                     if nm and info & 15 in (0, 1, 2) and shndx and shndx < 0xFF00 and self.sec(v):
                         e = d.find(b"\0", st + nm, st + nm + 300)
                         out.setdefault(v, clean(d[st + nm:e if e > 0 else st + nm + 300].decode("latin1")))
@@ -85,7 +86,7 @@ class Image(Base):
     def words(self, s):
         """the bytes of a section as 32-bit numbers"""
         a = array("I", bytes(self.d[s.raw:s.raw + (s.rawsize & ~3)]))
-        if sys.byteorder == "little":
+        if (sys.byteorder == "little") != (self.order == "<"):
             a.byteswap()
         return a
 
@@ -167,10 +168,9 @@ def _ends(x):
     return False
 
 
-def functions(img):
-    names = {a for a in img.exports() if img.is_code(a)}
-    ptrs = img.pointers()
-    cases = set()                                                # places that a run of neighbouring pointers leads to: the cases of a jump table
+def table_cases(img):
+    """places that a run of neighbouring pointers leads to: the cases of a jump table"""
+    ptrs, cases = img.pointers(), set()
     i = 0
     while i < len(ptrs):
         j = i
@@ -180,6 +180,12 @@ def functions(img):
         if len(run) >= 3 and max(run) - min(run) < 0x10000 and img.is_code(run[0]):
             cases.update(run)
         i = j + 1
+    return cases
+
+
+def functions(img):
+    names = {a for a in img.exports() if img.is_code(a)}
+    cases = table_cases(img)
     out = []
     for s in img.sections:
         if not s.exec or not s.rawsize:

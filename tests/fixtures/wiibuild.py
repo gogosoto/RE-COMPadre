@@ -11,23 +11,23 @@ ZIG = [sys.executable, "-m", "ziglang"]
 CC = [*ZIG, "cc", "-target", "powerpc-freestanding-eabihf", "-mcpu=750", "-O2", "-ffreestanding", "-nostdlib", "-fno-pic", "-c"]
 
 
-def sections(d):
-    """[(name, type, flags, address, offset, size, link, info, entry size)] of an ELF32 big-endian file"""
-    shoff, = struct.unpack_from(">I", d, 32)
-    es, n, sx = struct.unpack_from(">HHH", d, 46)
-    rows = [struct.unpack_from(">10I", d, shoff + es * i) for i in range(n)]
+def sections(d, o=">"):
+    """[(name, type, flags, address, offset, size, link, info, entry size)] of an ELF32 file (o: its byte order)"""
+    shoff, = struct.unpack_from(o + "I", d, 32)
+    es, n, sx = struct.unpack_from(o + "HHH", d, 46)
+    rows = [struct.unpack_from(o + "10I", d, shoff + es * i) for i in range(n)]
     names = rows[sx][4]
     return [(d[names + r[0]:d.index(b"\0", names + r[0])].decode(), r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[9]) for r in rows]
 
 
-def symbols(d):
+def symbols(d, o=">"):
     """{name: (value, section index)}"""
-    out, ss = {}, sections(d)
+    out, ss = {}, sections(d, o)
     for name, ty, _, _, off, size, link, _, _ in ss:
         if ty == 2:
             st = ss[link][4]
             for i in range(size // 16):
-                n, v, _, info, _, shndx = struct.unpack_from(">IIIBBH", d, off + 16 * i)
+                n, v, _, info, _, shndx = struct.unpack_from(o + "IIIBBH", d, off + 16 * i)
                 nm = d[st + n:d.index(b"\0", st + n)].decode()
                 if nm and info & 15 != 4:
                     out[nm] = (v, shndx)

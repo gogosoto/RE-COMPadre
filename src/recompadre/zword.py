@@ -123,6 +123,8 @@ class Zword:
         self.exe, self.path, self.sha, self.base, self.work = find(), path, sha, base, work
         self.store = os.path.join(work, "zword-store-" + platform.system().lower())
         self.ready = self.store + ".json"
+        self.swept = None                                        # function starts, when calls must come from zword's sweep (see calls)
+        self._calls = None
 
     def prepare(self):
         if os.path.isfile(self.ready):
@@ -186,8 +188,41 @@ class Zword:
         return subprocess.Popen([self.exe, "sweep-run", self.sha, j["sweep_id"], "--all", "--store", self.store],
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, **kw)
 
+    def calls(self):
+        """{target: [(site, function)]} from zword's own whole-program sweep. On MIPS its quick callers and callees have nothing,
+        so it decompiles every function once and we ask its index about each function start. Kept beside the store"""
+        if self._calls is None:
+            p = self.store + "-calls.json"
+            if not os.path.isfile(p):
+                with Lock(p):
+                    if not os.path.isfile(p):
+                        print("the second engine reads every function once, to list its calls. This is done one time per program", file=sys.stderr, flush=True)
+                        j = json.loads(self.raw("sweep-prepare"))
+                        if j.get("pending"):
+                            self._run(["sweep-run", self.sha, j["sweep_id"], "--all", "--store", self.store])
+                        ix, out = json.loads(self.raw("xref-build", j["sweep_id"])).get("index_id"), {}
+                        if not ix:
+                            raise Fail("zword could not build its list of calls for this program")
+                        for t in self.swept:
+                            off = 0
+                            while off is not None:
+                                r = json.loads(self.raw("xref-to", ix, self.a(t), "--limit", 128, "--offset", off))
+                                out.setdefault(t, []).extend((x["source"] - self.base, x["function_address"] - self.base) for x in r.get("references", []) if x.get("kind") in ("call", "jump"))
+                                off = r.get("next_offset")
+                        atomic(p, json.dumps({k: v for k, v in out.items() if v}))
+            with open(p) as f:
+                self._calls = {int(k): v for k, v in json.load(f).items()}
+        return self._calls
+
     def callees(self, start):
         """({site: {targets}}, {targets whose site list zword cut short})"""
+        if self.swept is not None:
+            res = {}
+            for t, rows in self.calls().items():
+                for s, f in rows:
+                    if f == start:
+                        res.setdefault(s, set()).add(t)
+            return res, set()
         res, cut, off = {}, set(), 0
         while True:
             j = self.call("callees", self.a(start), "--detail", "full", "--no-classes", "--limit", 128, "--offset", off)
@@ -204,6 +239,8 @@ class Zword:
 
     def callers(self, rva):
         """({call sites}, True if the list is not complete)"""
+        if self.swept is not None:
+            return {s for s, _ in self.calls().get(rva, ())}, False
         z, off, cut = set(), 0, False
         while True:
             j = self.call("callers", self.a(rva), "--detail", "full", "--limit", 256, "--offset", off)

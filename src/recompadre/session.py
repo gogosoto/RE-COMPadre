@@ -7,6 +7,7 @@ from . import index as ix
 from .index import CALL, CALLSLOT, CODE_KINDS, IMM, JMP, JMPSLOT, LEA, PTR, READ, REL
 from .elf import open_image
 from .project import Notes
+from .psx import _moves
 from .util import Fail, Lock, atomic, clean, short
 from .vector import Vectors
 from .zword import Zword
@@ -46,8 +47,10 @@ class Session:
     def z(self):
         if self._z is None:
             self._z = Zword(getattr(self.img, "zpath", self.img.path), getattr(self.img, "zsha", self.cfg["sha256"]), self.base, self.work)
-            if self.img.arch == "ppc":
+            if self.img.arch != "x86":
                 self._teach(self._z)
+            if self.img.arch == "mips":                          # its quick callers and callees are empty on this processor
+                self._z.swept = [b for b, p in zip(self.ix.fstart, self.ix.fparent) if b == p]
         return self._z
 
     def _teach(self, z):
@@ -145,16 +148,20 @@ class Session:
     # ------------------------------------------------------------ instructions
     def deco(self, a, size, mn, ops):
         note = []
-        if self.img.arch == "ppc":
-            m = re.search(r"0x[0-9a-f]+$", ops) if mn[0] == "b" else None
+        if self.img.arch != "x86":
+            mips = self.img.arch == "mips"
+            jump = mn[0] in "bj" if mips else mn[0] == "b"
+            m = re.search(r"0x[0-9a-f]+$", ops) if jump else None
             if m:
                 t = int(m[0], 16)
                 ops = ops[:m.start()] + f"{t:X}"
                 if self.nm(t):
                     note.append(self.nm(t))
-            if mn[0] == "b" and mn.rstrip("+-").rstrip("a").endswith("l"):
-                note.append(f"returns to {a + 4:X}")
-            for _, t, k, *_ in self.ix.out(a, a + 1) if mn[0] != "b" else ():
+            if mn in ("jal", "jalr", "bal", "bgezal", "bltzal") if mips else mn[0] == "b" and mn.rstrip("+-").rstrip("a").endswith("l"):
+                note.append(f"returns to {a + (8 if mips else 4):X}")
+            if mn == "cop2":
+                note.append("a command to the console's 3D maths unit")
+            for _, t, k, *_ in self.ix.out(a, a + 1) if not jump else ():
                 n = self.nm(t)
                 tx = None if n else self.img.text_at(t)
                 note.append(f"{ix.KINDS[k]} {t:X}" + (f" {n}" if n else f" text {tx}" if tx else ""))
@@ -205,7 +212,7 @@ class Session:
 
     def boundary(self, r):
         """the start of the instruction that covers r"""
-        if self.img.arch == "ppc":
+        if self.img.arch != "x86":
             return r & ~3
         f = self.fn(r)
         part = next((p for p in (self.ix.parts(f[0]) if f else []) if p[0] <= r < p[1]), None)
@@ -260,12 +267,22 @@ class Session:
     def confirms(self, r, sites):
         """the places among sites where zword, too, sees the address r used: in its own list, or by name in its C for that function"""
         ok = set(sites) & self.z.refs(r, 256)[0]
+        a = self.base + r
+        want = rf"\b0x0*{a:x}\b"
+        if self.img.arch == "mips":                              # zword also writes an address as a name, or as a negative number
+            want = rf"\b(?:0x0*|g_){a:x}\b|- 0x0*{(1 << 32) - a:x}\b"
+            gp, sets, _ = self.img.gp()
         for site in set(sites) - ok:
             f = self.fn(site)
             if f and f[0] not in self._ctext:
                 j = self.z.decompile(f[0], True)
                 self._ctext[f[0]] = j.get("pseudocode") or "\n".join(x["text"] for x in j.get("lines", []))
-            if f and re.search(rf"\b0x0*{self.base + r:x}\b", self._ctext[f[0]]):
+            pat = want
+            if self.img.arch == "mips" and (int.from_bytes(self.img.read(site, 4), "little") >> 21) & 31 == 28:
+                if sets != 1:                                    # the owner's rule: data reached through gp counts only when gp is set at one place
+                    continue
+                pat = rf"\bmips_r28 {'-' if a < gp else '[+]'} 0x0*{abs(a - gp):x}\b"
+            if f and re.search(pat, self._ctext[f[0]]):
                 ok.add(site)
         return ok
 
@@ -310,7 +327,10 @@ class Session:
             t, src = ln["text"], ln.get("source")
             sa = int(src["address"], 16) - self.base if src else None
             if "__opaque" in t:
-                ins = next(iter(self.md.disasm_lite(bytes.fromhex(src["bytes"]), sa)), None) if src else None
+                code = bytes.fromhex(src["bytes"]) if src else b""
+                if src and self.img.arch == "mips" and _moves(int.from_bytes(code, "little")):
+                    sa, code = sa + 4, bytes(self.img.read(sa + 4, 4))         # zword files the instruction after a jump under the jump: show the one it means
+                ins = next(iter(self.md.disasm_lite(code, sa)), None) if src else None
                 if ins:
                     o, note = self.deco(*ins)
                     asm = f"{ins[2]} {o}".strip()
@@ -337,7 +357,7 @@ class Session:
 
     # ------------------------------------------------------------ behaviour
     def emulate(self, start, args):
-        if self.img.arch == "ppc":                                  # zword's emulator does not run console code
+        if self.img.arch != "x86":                                  # zword's emulator does not run console code
             from . import emu
             return emu.run(self.img, start, args)
         a = []

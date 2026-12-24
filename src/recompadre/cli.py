@@ -114,7 +114,7 @@ def show(c, say, rows, limit, target=False):
         ins = ""
         if k != IMM:
             q = next(c.dis(site, 1))
-            ins = "  " + q[2] + (f"  (returns to {site + len(q[1]):X})" if k in (CALL, CALLSLOT) else "")
+            ins = "  " + q[2] + (f"  (returns to {site + len(q[1]) + 4 * (c.img.arch == 'mips'):X})" if k in (CALL, CALLSLOT) else "")       # on MIPS the instruction after a call runs first
         say(f"  {site:X}  {kind}{to}  {c.owner(site)}{ins}")
 
 
@@ -131,13 +131,19 @@ def span(c, s):
 # ---------------------------------------------------------------------------- ask
 def cmd_status(c, a, say):
     m = c.ix.meta
-    ppc = c.img.arch == "ppc"
+    ppc = c.img.arch != "x86"                                    # a console program: PowerPC or MIPS
+    mips = c.img.arch == "mips"
     say(f"RE-COMPadre {__version__}  |  target {c.target}: {c.img.name}, SHA-256 {c.cfg['sha256'][:16]}... verified  |  " + ("addresses are the console's own" if ppc else f"base {c.base:X}, addresses are RVAs"))
-    say(f"raw index: {m['references']:,} references, {m['instructions']:,} instructions ({m['vector_instructions'] / max(1, m['instructions']):.0%} {'paired-number' if ppc else 'vector'}), "
+    say(f"raw index: {m['references']:,} references, {m['instructions']:,} instructions ({m['vector_instructions'] / max(1, m['instructions']):.0%} {'3D-maths-unit' if mips else 'paired-number' if ppc else 'vector'}), "
         f"{m['functions_with_unwind_data']:,} functions {'found by following the code' if ppc else 'with unwind data'}, {m['undecodable_spots']:,} undecodable spots")
-    if ppc:
+    if mips:
+        gp, sets, loads = c.img.gp()
+        say("gp register: " + (f"{gp:X}" if gp is not None else "not found, so data reached through it is not listed") + f". Set at {sets} place(s)" + (f", reloaded from a saved copy at {loads}" if loads else "")
+            + (". Claims about data reached through gp can be checked" if gp is not None and sets == 1 else ". Claims about data reached through gp come back CANNOT CHECK: that needs exactly one place that sets it"))
+    elif ppc:
         b = c.img.bases()
         say("base registers: " + (", ".join(f"r{r} = {v:X}" for r, v in sorted(b.items())) if b else "not found in the start code, so data reached through them is not listed"))
+    if ppc:
         for n in c.img.meta.get("notes", []):
             say("NOTE " + n)
         for n, lo, hi in c.img.meta.get("parts", []):
@@ -256,7 +262,7 @@ def cmd_dec(c, a, say):
             say("exact call sites from the raw bytes (the address beside a line of C is where its value comes from, not always the call):")
             for site, (t, k) in rc[:60]:
                 n = len(next(c.dis(site, 1))[1])
-                say(f"  {site:X} -> {c.label(t)}" + (f"  returns to {site + n:X}" if k in (CALL, CALLSLOT) else "  (tail jump)"))
+                say(f"  {site:X} -> {c.label(t)}" + (f"  returns to {site + n + 4 * (c.img.arch == 'mips'):X}" if k in (CALL, CALLSLOT) else "  (tail jump)"))
             if len(rc) > 60:
                 say(f"  ... {len(rc) - 60} more: callees {start:X}")
 
@@ -516,7 +522,7 @@ def cmd_run(c, a, say):
     st = j.get("stop", {})
     if st.get("reason") == "returned":
         low = int(j["return"]["low32"], 16)
-        say(f"returned {low:#x} (as a signed 32-bit number: {low - (1 << 32) if low >> 31 else low})  {'r3' if c.img.arch == 'ppc' else 'rax'} {j['return']['rax']}  after {j.get('instructions')} instructions")
+        say(f"returned {low:#x} (as a signed 32-bit number: {low - (1 << 32) if low >> 31 else low})  { {'ppc': 'r3', 'mips': 'v0'}.get(c.img.arch, 'rax')} {j['return']['rax']}  after {j.get('instructions')} instructions")
     else:
         say(f"DID NOT FINISH: {st.get('reason')} at {st.get('at', '?')} {st.get('instruction', '')}. No result can be claimed.")
     for x in j.get("memory_written", {}).get("ranges", [])[:12]:
@@ -661,7 +667,7 @@ def cmd_same(c, a, say):
         if not re.fullmatch(r"i(8|16|32|64)|buf[1-9]\d{0,3}|-?\d+|0x[0-9a-fA-F]+|(w?str|hex):.*", k):
             raise Fail(f"'{k}' is not an argument kind. Use i8 i16 i32 i64, buf16 (a 16-byte buffer), or a fixed value such as 5 or str:abc")
     w = {"void": 0, "i8": 8, "i16": 16, "i32": 32, "i64": 64}[a.returns]
-    if "ppc" in (c.img.arch, o.img.arch) and "i64" in (a.returns, *kinds):
+    if {c.img.arch, o.img.arch} - {"x86"} and "i64" in (a.returns, *kinds):
         raise Fail("64-bit values are not compared on console code: a console passes them in two registers. Use i32")
     n, diff, skip = versions.compare(c, x, o, y, kinds, w, a.runs, a.seed)
     say(f"{c.target}:{c.label(x)}  against  {o.target}:{o.label(y)}   ({', '.join(kinds) or 'no arguments'}) -> {a.returns}")
@@ -868,12 +874,12 @@ def cmd_selftest(c, a, say):
         ex += [f"{r:X}: zword lacks {s:X}" for s in lk] + [f"{r:X}: only zword has {s:X}" for s in xt]
         agree += c.z.function_at(r) == r
     step(dec >= 0.95 * len(fs), f"{len(fs)} random functions decompile", f"{dec} did" + ("; " + "; ".join(bad[:2]) if bad else ""))
-    if c.img.arch == "ppc":                                      # zword does not model float compares and hardware registers, and cannot always say where they were
+    if c.img.arch != "x86":                                      # zword does not model float compares and hardware registers, and cannot always say where they were
         say(f"NOTE  {blank} of {len(fs)} functions have a gap in their C that could not be filled in ({vec} needed filling in). dec warns on each one; asm shows every instruction")
     else:
         step(not blank, "no instruction is left blank", f"{vec} functions needed filling in")
     step(not extra, "the raw index has every direct call zword found", f"{calls} compared; zword missed {lack}, raw index missed {extra}" + ("; " + "; ".join(ex[:3]) if ex else ""))
-    if c.img.arch == "ppc":                                      # zword was told our starts, so asking it about them proves nothing. What counts: the starts it found by itself
+    if c.img.arch != "x86":                                      # zword was told our starts, so asking it about them proves nothing. What counts: the starts it found by itself
         own, extra = c.taught["own"], c.taught["total"] - c.taught["of"]
         step(own - extra >= 0.95 * own, "both engines agree where functions start", f"zword found {own:,} by itself, and {own - extra:,} of them are starts in our list too; it was told the other {c.taught['of'] - own + extra:,}")
     else:

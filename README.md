@@ -287,6 +287,7 @@ Bring whatever you've got.
 | JavaScript: apps, websites, extensions | ✓ | ✓ | ✓ |
 | WebAssembly | ✓ | ✓ | ✓ |
 | Wii and GameCube games (`main.dol` and `.rel` modules) | ✓ | ✓ | ✓ |
+| PlayStation 1 games (the main program, such as `SLUS_012.34`) | ✓ | ✓ | ✓ |
 | Compiled JavaScript (`.jsc`) | no | texts only | one reader |
 | Anything else zword reads | through `z` | through `z` | one reader |
 
@@ -424,6 +425,7 @@ No tool does everything. Here is exactly where this one stops.
 - Two readers agreeing is strong evidence, not proof. They read the same bytes.
 - Emulation uses one engine and stops at instructions it can't model.
 - Wii and GameCube: you bring the files from your own disc (Dolphin extracts them). Disc images are refused, because opening one means decrypting it. The second engine has no C for maths on decimal numbers on this processor, so those lines stay as assembly inside the C. Its emulator is Unicorn, an optional extra, and it stops at the console's paired-number instructions.
+- PlayStation 1: you bring the main program from your own disc; disc images are not read. Only that one file is read, not code a game loads later. The file does not say where its code is, so our reader works that out and `status` shows the range. The 3D maths unit stays as assembly inside the C, and the emulator stops there and at calls into the console's own system code.
 - This is version 0.4. Expect rough edges, and please [report them](https://github.com/gogosoto/RE-COMPadre/issues).
 
 ## Use it legally
