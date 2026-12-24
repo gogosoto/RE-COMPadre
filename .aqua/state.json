@@ -261,6 +261,12 @@
       "question": "PS1: what proves it works?",
       "answer": "As for Wii: a known program of our own, with the linker's records as the referee. Old-compiler habits (gp data, jump tables, the 3D maths unit, BIOS calls) are assembled by hand.",
       "date": "2026-12-24"
+    },
+    {
+      "stage": "feature",
+      "question": "README: speed on console games?",
+      "answer": "The owner asked for the measured speed on a PlayStation 1 and a Wii game in the README, without game names. This replaces the earlier rule of no numbers from commercial games there. Game files stay out of the repository.",
+      "date": "2026-12-24"
     }
   ],
   "features": {
@@ -632,6 +638,42 @@
         "screens": [],
         "steps": {},
         "date": "2026-12-24"
+      },
+      {
+        "id": "save-second-time",
+        "title": "save no longer stops the second time it runs on a program whose text is reached through a pointer into a longer run of letters",
+        "size": "small",
+        "weight": "T1",
+        "spec": "",
+        "branch": "main",
+        "pr": "",
+        "tracker": "",
+        "tests": {
+          "unit": "pass (237 tests)",
+          "smoke": "pass",
+          "e2e": "not set up"
+        },
+        "screens": [],
+        "steps": {},
+        "date": "2026-12-24"
+      },
+      {
+        "id": "readme-professional",
+        "title": "README in a plain professional voice; PlayStation 1 in the list of programs; measured speed on a PlayStation 1 and a Wii game, without game names",
+        "size": "small",
+        "weight": "T1",
+        "spec": "",
+        "branch": "main",
+        "pr": "",
+        "tracker": "",
+        "tests": {
+          "unit": "pass (237 tests)",
+          "smoke": "pass",
+          "e2e": "not set up"
+        },
+        "screens": [],
+        "steps": {},
+        "date": "2026-12-24"
       }
     ]
   },
@@ -692,7 +734,7 @@
     "last": {
       "date": "2026-12-24",
       "method": 1,
-      "scope": "readable-save",
+      "scope": "ps1-on-main-and-readme",
       "result": "passed",
       "verifier": "none needed",
       "tools": []
