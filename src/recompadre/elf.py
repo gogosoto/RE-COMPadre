@@ -1,4 +1,5 @@
 """Reads 64-bit Linux programs and libraries (ELF, x86-64). Same questions and answers as pe.Image."""
+import os
 import struct
 
 from .pe import EXEC, WRITABLE, Image as Base, Section
@@ -255,12 +256,12 @@ class Image(Base):
 
 def open_image(path):
     """the right reader for a file"""
+    h = m = b""
     try:
-        with open(path, "rb") as f:
-            h = f.read(6)
-            m = h[:4]
-    except IsADirectoryError:
-        h = m = b""
+        if not os.path.isdir(path):                              # a game folder. Opening a folder fails in a different way on each system
+            with open(path, "rb") as f:
+                h = f.read(6)
+                m = h[:4]
     except OSError as e:
         raise Fail(f"cannot open {path}: {e}")
     if m == b"\x7fELF" and h[4:6] == b"\x02\x01":
@@ -269,5 +270,4 @@ def open_image(path):
         return Base(path)
     from . import ppc
     return ppc.open_image(path)
-    import os
     raise Fail(f"{os.path.basename(path)} is not a 64-bit Windows or Linux program, so it does not get the full treatment yet. Try zword alone: recompadre z inspect {path}")
