@@ -193,6 +193,8 @@ Things to know before you switch it on:
 
 A watch works in two moves. `watch` starts it, reports what it saw in the first seconds (10 unless you set `seconds`) and leaves the watch open. The person can then use the program. `watched` reports what was seen since. `watched` with `stop` ends it, and the watched program keeps running.
 
+Reading a traffic capture (`recompadre watch --capture FILE.har`) is a command-line feature for now. An agent with a shell can run it; it opens and runs nothing.
+
 ## 7. What agents cannot do
 
 These are left out on purpose. They change the project or the computer, so they stay with a person at a terminal:

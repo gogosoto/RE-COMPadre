@@ -466,6 +466,20 @@ A selector is CSS, such as `#buy`, or `text=Some words`.
 
 More options: `--hidden` shows no window, `--shot FILE.png` saves a picture of the page, `--scripts DIR` saves the scripts the page loaded so you can `add` them, and `--tab TEXT` picks a tab when you join a browser.
 
+### Traffic captures from other tools
+
+```bash
+recompadre watch --capture shop.har
+```
+
+A HAR file is what a browser's network panel saves ("Save all as HAR"), and what most proxy tools export. `watch --capture` reads one and lists every request: where it went, how it was answered, and the names of the fields it sent. If the capture kept the call stack, each request is tied to the function that sent it. Chrome's own export keeps call stacks.
+
+Nothing is opened and nothing runs, so this works without a browser and without Frida. Run it inside a JavaScript project and the names are the project's own when a script in the capture is the very same file.
+
+A capture holds cookies, passwords and tokens. None of those values are printed: no cookies, no headers, nothing that was sent or received. Addresses are shown with their secrets hidden.
+
+Wireshark files (`.pcap`, `.pcapng`) are not read yet.
+
 ### House rules
 
 - **AI agents are locked out** until you type `recompadre config live on` in a project. `config live off` locks them out again. The switch is kept in your own user folder, so a project you downloaded cannot switch it on.

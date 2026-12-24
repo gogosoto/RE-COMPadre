@@ -56,6 +56,7 @@ watch a web page (needs Chrome, Edge or Chromium; nothing else)
         --do "click #buy" --do "type #q shoes" --do "press Enter" --do "wait .done" --do "listeners #buy"
         --did-that         which functions ran only for these steps, or for what you do
         --port N [--tab TEXT]    join a browser or Electron app started with --remote-debugging-port=N, or Node.js with --inspect=N
+  watch --capture FILE.har read a traffic capture from a browser or a proxy tool: what was sent, where to, and which function sent it
   config live on|off       may AI agents do this from this project? off until you say so
 prove
   claim TEXT               check one claim, e.g. claim "calls 1040 -> Sleep"
@@ -981,7 +982,7 @@ def parser():
     add("z", pos("zcmd"), pos("args", nargs=argparse.REMAINDER))
     add("watch", pos("functions", nargs="*"), (("--writes",), {}), num("--size", d=4), (("--script",), {}), flag("--did-that"), (("--pid",), {"type": int}), (("--program",), {}), (("--with",), {"dest": "argv"}),
         num("--seconds", d=10), num("--samples", d=5), flag("--keep"),
-        (("--page",), {}), (("--port",), {"type": int}), (("--tab",), {}), (("--do",), {"action": "append"}), flag("--hidden"), (("--shot",), {}), (("--scripts",), {}))
+        (("--page",), {}), (("--capture",), {}), (("--port",), {"type": int}), (("--tab",), {}), (("--do",), {"action": "append"}), flag("--hidden"), (("--shot",), {}), (("--scripts",), {}))
     add("watched", flag("--stop"), (("--do",), {"action": "append"}))
     add("programs", pos("text", nargs="?"))
     add("mcp")
@@ -1041,6 +1042,18 @@ def _answer(argv):
         if a.cmd == "show":
             j = Project.find().evidence(a.id)
             return 0, f"{j['at']}  [{j['target']}]  recompadre {' '.join(j['args'])}\n{j['out']}"
+        if a.cmd == "watch" and a.capture:
+            from . import capture, js
+            model = None
+            try:                                                 # a project is not needed, but its names are used when a script is the very same file
+                pr = Project.find()
+                _, path, tg, _ = pr.target(a.target)
+                if plain.kind_of(path)[0] == "js":
+                    model = js.load(path, tg["sha256"])
+            except Fail:
+                pass
+            capture.show(model, a.capture, say)
+            return 0, "\n".join(say.lines)
         if a.cmd == "watch" and (a.page or a.port) or a.cmd == "watched" and live.OPEN and hasattr(live.OPEN[0], "steps"):
             web_watch(a, say) if a.cmd == "watch" else cmd_watched(None, a, say)
             return 0, "\n".join(say.lines)

@@ -207,6 +207,30 @@
       "question": "Wii: what proves it works?",
       "answer": "A known program of our own and an outside referee on open-source PowerPC code.",
       "date": "2026-12-23"
+    },
+    {
+      "stage": "feature",
+      "question": "Gaps: which capture files first?",
+      "answer": "HAR first, then Wireshark files.",
+      "date": "2026-12-24"
+    },
+    {
+      "stage": "feature",
+      "question": "Gaps: what does file and network recording keep?",
+      "answer": "Names only: paths, hosts and ports, and which function did it. Never the data.",
+      "date": "2026-12-24"
+    },
+    {
+      "stage": "feature",
+      "question": "Gaps: which debugger first?",
+      "answer": "The Windows debugger (cdb, WinDbg) first, then gdb and LLDB.",
+      "date": "2026-12-24"
+    },
+    {
+      "stage": "feature",
+      "question": "Gaps: which phone can be tested with?",
+      "answer": "Not answered. The devices part waits for this.",
+      "date": "2026-12-24"
     }
   ],
   "features": {
@@ -228,7 +252,18 @@
         "title": "Close the gaps to REA, part 1: read traffic captures, record and compare page layout and accessibility, record the files and network a program uses",
         "size": "large",
         "weight": "T2",
-        "spec": ""
+        "spec": "specs/004-close-the-gaps-1",
+        "branch": "main",
+        "base": "6a25133",
+        "steps": {
+          "research": true,
+          "questions": true,
+          "specify": true,
+          "trackerOpen": {
+            "skipped": "no tracker"
+          },
+          "planShown": true
+        }
       },
       {
         "id": "gap-debugger",

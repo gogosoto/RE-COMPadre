@@ -347,7 +347,7 @@ All of them are MIT licensed. REA ran with its default limits, and some of them 
 
 REA can do these today and RE-COMPadre cannot. None of them is out of reach. They are being built now, in this order:
 
-1. Read traffic captures made by other tools.
+1. Read Wireshark captures. (HAR captures from browsers and proxy tools are read today: `watch --capture`.)
 2. Record a web page's layout and accessibility tree, and compare two recordings.
 3. Record the files and the network connections a program uses.
 4. Drive a full debugger.
@@ -391,6 +391,7 @@ Run it all yourself: [`benchmarks/`](benchmarks).
 | `audit` | what the program needs from outside, and what you have covered |
 | `watch`, `programs` | see it run (needs Frida); `programs` lists what is running |
 | `watch --page`, `watch --port` | see a web page, Electron app or Node.js program run (needs a browser, not Frida) |
+| `watch --capture FILE.har` | read a traffic capture another tool made: what was sent, where to, and which function sent it |
 | `z COMMAND FILE` | any zword command, on any file |
 
 | Prove and keep | |
