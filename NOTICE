@@ -11,7 +11,7 @@ RE-COMPadre uses, but does not contain, these projects:
             Installed by pip.
   Unicorn   https://www.unicorn-engine.org        GNU General Public License, version 2
             Optional. Only installed when you ask for it (pip install recompadre[emulate]), and only used to run
-            one function of a Wii or GameCube game. RE-COMPadre works without it.
+            one function of a Wii, GameCube or PlayStation 1 game. RE-COMPadre works without it.
 
 tests/fixtures/StringTests.dex and ExceptionHandling.dex are test files from Androguard (https://github.com/androguard/androguard),
 Apache License 2.0. They are only used by the tests.

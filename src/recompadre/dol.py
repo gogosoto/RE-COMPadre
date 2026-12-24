@@ -251,34 +251,34 @@ def link(path):
     return {"sections": sorted(secs, key=lambda s: s.addr), "entry": entry, "names": names, "pointers": pointers, "notes": notes, "parts": parts, "exact": bool(mods) and not any(n.lower().endswith(".dol") for n, _ in fs)}
 
 
-def write_elf(g):
-    """the laid-out game as a 32-bit big-endian PowerPC ELF: one loadable piece per section, and our few names as symbols"""
+def write_elf(g, order=">", machine=20):
+    """the laid-out game as a 32-bit ELF (machine 20 is PowerPC, 8 is MIPS): one loadable piece per section, and our few names as symbols"""
     secs = g["sections"]
     strs, shs = b"\0", b"\0.symtab\0.strtab\0.shstrtab\0"
-    body, at, ph, sh = b"", 52 + 32 * len(secs), b"", [struct.pack(">10I", *[0] * 10)]
+    body, at, ph, sh = b"", 52 + 32 * len(secs), b"", [struct.pack(order + "10I", *[0] * 10)]
     for s in secs:
         d = s.data or b""
         fl = 5 if s.exec else 6
-        ph += struct.pack(">8I", 1, at + len(body), s.addr, s.addr, len(d), s.size, fl, 4)
-        sh.append(struct.pack(">10I", len(shs), 1 if s.data is not None else 8, 2 | (4 if s.exec else 1), s.addr, at + len(body), s.size, 0, 0, 4, 0))
+        ph += struct.pack(order + "8I", 1, at + len(body), s.addr, s.addr, len(d), s.size, fl, 4)
+        sh.append(struct.pack(order + "10I", len(shs), 1 if s.data is not None else 8, 2 | (4 if s.exec else 1), s.addr, at + len(body), s.size, 0, 0, 4, 0))
         shs += s.name.encode("ascii", "replace") + b"\0"
         body += d + bytes(-len(d) % 4)
     sym = bytes(16)
     for a, n in sorted(g["names"].items()):
         i = next((k for k, s in enumerate(secs, 1) if s.addr <= a < s.addr + s.size), 0)
-        sym += struct.pack(">IIIBBH", len(strs), a, 0, 0x12 if i and secs[i - 1].exec else 0x11, 0, i)
+        sym += struct.pack(order + "IIIBBH", len(strs), a, 0, 0x12 if i and secs[i - 1].exec else 0x11, 0, i)
         strs += n.encode("ascii", "replace") + b"\0"
     o = at + len(body)
-    sh.append(struct.pack(">10I", 1, 2, 0, 0, o, len(sym), len(secs) + 2, 1, 4, 16))
-    sh.append(struct.pack(">10I", 9, 3, 0, 0, o + len(sym), len(strs), 0, 0, 1, 0))
-    sh.append(struct.pack(">10I", 17, 3, 0, 0, o + len(sym) + len(strs), len(shs), 0, 0, 1, 0))
+    sh.append(struct.pack(order + "10I", 1, 2, 0, 0, o, len(sym), len(secs) + 2, 1, 4, 16))
+    sh.append(struct.pack(order + "10I", 9, 3, 0, 0, o + len(sym), len(strs), 0, 0, 1, 0))
+    sh.append(struct.pack(order + "10I", 17, 3, 0, 0, o + len(sym) + len(strs), len(shs), 0, 0, 1, 0))
     tail = sym + strs + shs
     tail += bytes(-len(tail) % 4)
-    head = b"\x7fELF\x01\x02\x01" + bytes(9) + struct.pack(">HHIIIIIHHHHHH", 2, 20, 1, g["entry"], 52, o + len(tail), 0, 52, 32, len(secs), 40, len(sh), len(sh) - 1)
+    head = b"\x7fELF\x01" + (b"\x02" if order == ">" else b"\x01") + b"\x01" + bytes(9) + struct.pack(order + "HHIIIIIHHHHHH", 2, machine, 1, g["entry"], 52, o + len(tail), 0, 52, 32, len(secs), 40, len(sh), len(sh) - 1)
     return head + ph + body + tail + b"".join(sh)
 
 
-def view(path, work):
+def view(path, work, make=None, **elf):
     """(path of the ELF view, what is known beside it). Built once per exact set of files"""
     p, m = os.path.join(work, "view.elf"), os.path.join(work, "view.json")
     try:
@@ -288,9 +288,9 @@ def view(path, work):
             return p, j
     except (OSError, ValueError, KeyError):
         pass
-    g = link(path)
-    b = write_elf(g)
-    j = {"size": len(b), "sha256": hashlib.sha256(b).hexdigest(), "notes": g["notes"], "parts": g["parts"], "pointers": g["pointers"], "exact": g["exact"]}
+    g = (make or link)(path)
+    b = write_elf(g, **elf)
+    j = {"size": len(b), "sha256": hashlib.sha256(b).hexdigest(), "notes": g["notes"], "parts": g["parts"], "pointers": g["pointers"], "exact": g["exact"], **g.get("more", {})}
     atomic(p, b)
     atomic(m, json.dumps(j))
     return p, j

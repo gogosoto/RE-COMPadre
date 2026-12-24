@@ -83,9 +83,11 @@ def run(c, a, say):
                 head.append("// Text it uses: " + ", ".join(texts[:12]) + (f" and {len(texts) - 12} more" if len(texts) > 12 else ""))
             head.append("// " + {"agree": "Both readers agree on every call.", "differ": "CHECK: the C does not show the call(s) to " + some(lack, 9) + ". That is code that can never run, or a mistake by one reader. Settle it with asm.",
                                  "missing": "The second engine gave no C for this function. Use asm."}.get(
-                                     check, "The second engine has no C for some instructions here. RE-COMPadre wrote those lines: maths on decimal numbers as C, the rest as asm { ... }."
-                                     " In them, f0 to f31 and r0 to r31 are the processor's own registers." * (c.img.arch == "ppc")
-                                     + (f" {left} could not be placed: read asm for the whole function." if left else "")))
+                                     check, "The second engine has no C for some instructions here. " + (
+                                         "RE-COMPadre wrote those lines: maths on decimal numbers as C, the rest as asm { ... }. In them, f0 to f31 and r0 to r31 are the processor's own registers."
+                                         if c.img.arch == "ppc" else "They stand in their place as asm { ... }.")
+                                     + (f" {left} could not be placed: read asm for the whole function." if left else "")
+                                     + (" It stops at a jump table (__jump_indirect): the code of the cases is missing here. Read it with asm." if hi - lo > 16 and any("__jump_indirect(" in x for x in code) else "")))
             if away:                                             # the second engine follows such a jump, so its C can run on into the other function
                 head.append(f"// It leaves by jumping to {some(away, 6)}." + (" The code of that function is cut from the C below." if cut else " C below that jump can belong to the function it jumps to."))
             os.makedirs(os.path.dirname(os.path.join(d, "code", path)), exist_ok=True)

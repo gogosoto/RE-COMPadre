@@ -114,7 +114,7 @@ Rule 4 matters more than it looks. A program can contain text written to fool an
 
 ## 5. The tools
 
-Addresses are hex, short (`12D0`) or full (`0x1400012D0`), or a name. For Android, Java, .NET, JavaScript and WebAssembly, use names such as `PlayerEngine::play` or `src/disk.js::save`. For a Wii or GameCube game, addresses are the console's own, such as `80004000`; chapter 17 of the [manual](MANUAL.md#17-wii-and-gamecube-games) says what else differs.
+Addresses are hex, short (`12D0`) or full (`0x1400012D0`), or a name. For Android, Java, .NET, JavaScript and WebAssembly, use names such as `PlayerEngine::play` or `src/disk.js::save`. For a Wii or GameCube game, addresses are the console's own, such as `80004000`; chapter 17 of the [manual](MANUAL.md#17-wii-and-gamecube-games) says what else differs. The same holds for a PlayStation 1 game (`80010000`); see [chapter 18](MANUAL.md#18-playstation-1-games).
 
 Arguments in **bold** are required.
 

@@ -23,6 +23,7 @@ RE-COMPadre opens a finished program and shows you what its code does, without t
 15. [When something goes wrong](#15-when-something-goes-wrong)
 16. [Working with an AI agent](#16-working-with-an-ai-agent)
 17. [Wii and GameCube games](#17-wii-and-gamecube-games)
+18. [PlayStation 1 games](#18-playstation-1-games)
 
 ## 1. Install
 
@@ -584,7 +585,7 @@ The `work` folder inside your user folder may be deleted when no command is runn
 
 `recompadre mcp` serves these same commands to an AI agent such as Claude Code, Codex or Cursor. The [agent guide](MCP.md) shows how to connect one, what it can and cannot do, and how the lock on live watching works.
 
-The limits of the tool are listed in the [README](../README.md#straight-talk-the-limits). Found a wrong answer? That is the most useful bug report there is: [open an issue](https://github.com/gogosoto/RE-COMPadre/issues).
+The limits of the tool are listed in the [README](../README.md#limits). Found a wrong answer? That is the most useful bug report there is: [open an issue](https://github.com/gogosoto/RE-COMPadre/issues).
 
 ## 17. Wii and GameCube games
 
@@ -617,4 +618,42 @@ What is different on a console:
 - **Modules get addresses of our choosing.** The console decides where a `.rel` module goes while the game runs. We put them after the main file, in the order of their numbers. Addresses inside a module can differ from what you see in Dolphin; `status` lists where each one went.
 - **Maths on decimal numbers is written by RE-COMPadre.** The second engine has no C for it on this processor. `dec` and `save` write each such instruction as a line of C in its place, such as `f1 = f1 * f0;`. In those lines `f0` to `f31` and `r0` to `r31` are the processor's own registers, not the C's variables. Anything else the engine cannot turn into C stands in its place as `asm { ... }`, so nothing is hidden.
 - **`run` and `same` use Unicorn** (`pip install unicorn`), a different emulator from the one for PC programs. Arguments are whole numbers and buffers. 64-bit values are not compared. It stops with `DID NOT FINISH` at instructions it cannot model, such as the console's paired-number maths.
+- Watching a game while it runs is not part of this.
+
+## 18. PlayStation 1 games
+
+A PlayStation 1 game is a program for another processor, MIPS. RE-COMPadre reads its main program with the same commands as any other program.
+
+**Get the file from your own disc first.** RE-COMPadre does not read disc images (`.cue`, `.bin` and the like). Copy the files off your disc with a tool of your choice. Open `SYSTEM.CNF` in a text editor: its `BOOT` line names the main program, such as `SLUS_012.34`. That one file is what you open.
+
+```bash
+recompadre init extracted/SLUS_012.34
+```
+
+```console
+$ recompadre init SLUS_000.01
+PASS  the entry point is inside a known function
+PASS  24 random functions decompile  [24 did]
+NOTE  0 of 24 functions have a gap in their C that could not be filled in (1 needed filling in). ...
+PASS  the raw index has every direct call zword found  [24 compared; zword missed 0, raw index missed 0]
+PASS  both engines agree where functions start  [zword found 23 by itself, and 23 of them are starts in our list too; it was told the other 1]
+PASS  the raw index has every data reference zword found  [0 compared, 0 missing]
+PASSED  5/5
+```
+
+What is different on this console:
+
+- **Addresses are the console's own**, such as `80010000`.
+- **The file does not say where its code is.** A main program is one block: data, then code, then more data. Our reader finds the code by following it from the start of the game, call by call. `status` shows the range it found. Code that lies outside that range and is reached only through a pointer is not found.
+- **Memory after the file counts.** A game clears and uses the memory behind its own file. It is part of the program here, up to the end of the console's 2 MB, so references to it are listed.
+- **Function starts come from our reader.** The second engine finds only the functions that calls lead to from the start. It is told where the others start, and `status` shows how many it found alone.
+- **The first question about calls takes a moment.** The second engine has no quick list of callers on this processor. It reads every function once and keeps the result.
+- **A jump to another function is seen by one reader only.** The second engine lists calls, not a jump that ends one function by entering another. A `callers` claim that includes such a jump comes back `CANNOT CHECK`.
+- **`reads`, `writes` and `callers` claims need both readers.** A claim is `TRUE` only when the second engine names the same address in the same function.
+- **Data reached through the gp register has a rule of its own.** Old compilers reach small data as "gp plus a number". The second engine shows only that number. So such a claim is `TRUE` only when the second engine shows the same number in that function and gp is set at exactly one place in the whole program. `status` says whether that holds.
+- **A table read with an index is listed as "address taken".** We know which table, not which entry.
+- **The 3D maths unit stays as assembly.** The second engine has no C for it. `dec` and `save` put the real instruction in its place as `asm { ... }`. A command to the unit shows as `cop2` and its number.
+- **Calls into the console's built-in system code are not named.** They show as a jump through a register.
+- **`run` and `same` use Unicorn** (`pip install recompadre[emulate]`). A function gets at most 4 arguments. It stops with `DID NOT FINISH` at the 3D maths unit, at a call into the console's system code, and at a loop without end.
+- **Only the main program is read.** Code that a game loads later from other files is not part of it.
 - Watching a game while it runs is not part of this.

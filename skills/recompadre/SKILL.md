@@ -33,6 +33,10 @@ On a live page, `watch` with `page` and `do` steps shows each request and the fu
 
 Open the extracted game folder or its `sys/main.dol`; disc images are refused, and the tool never decrypts. Addresses are the console's own (`80004000`). Function starts come from one reader, so `status` says how many the second engine found alone. `reads`, `writes` and `callers` claims are TRUE only when both readers see them. Maths on decimal numbers shows as `asm { ... }` inside the C: read `asm ADDR` there. `run` and `same` need the optional Unicorn engine.
 
+## PlayStation 1 games
+
+Open the game's main program, the file `SYSTEM.CNF` names (such as `SLUS_012.34`); disc images are not read. Addresses are the console's own (`80010000`). The file mixes data and code, so `status` shows where the code was found; code reached only through a pointer outside that range is missing. The first `callers` answer takes a moment. A claim about data reached through gp is TRUE only when `status` says gp is set at one place. The 3D maths unit shows as `asm { ... }` inside the C. `run` and `same` need the optional Unicorn engine, take at most 4 arguments, and end with DID NOT FINISH at the 3D unit and at calls into the console's system code. Code the game loads later from other files is not there.
+
 ## Which command
 
 | Question | Command |

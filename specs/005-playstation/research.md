@@ -1,0 +1,18 @@
+# Research: PlayStation 1 games
+
+Measured on 2026-12-24 with zword 0.2.4, Capstone 5.0.7 and Unicorn 2.1.4, on programs written for this project.
+
+| Question | Finding | Decision |
+| --- | --- | --- |
+| Does a main program open today? | `inspect` and `decompile` read a PS-X EXE. `prepare`, which builds the indexes we need, refuses it: "not an ELF, PE, or thin Mach-O image" | We read the header ourselves and hand zword an ELF view of the same bytes, as for Wii |
+| What can zword do with MIPS I code in ELF form? | Decompiles every function of the known program, with delay slots, multiply and divide. Finds 16 of 17 functions alone (the other is never called). Takes our starts (`define-function`). Exports the whole program (`sweep-export`) | zword stays the first reader |
+| What can it not do? | `callers`, `callees` and `xrefs` come back empty: "MIPS-I: no quick scan". No emulation. Strings are found, their users are not | Calls are compared through its sweep index (`xref-build`, `xref-to`), which had all 17 direct calls of the known program. Data references and string users come from our reader |
+| How does its C name data? | An address built from two instructions is named (`g_80012790`), sometimes as a negative number (`- 0x7ffeeac0`). Data through gp is shown as `mips_r28 - 0x7ff0`, with no address | The second opinion on data is the address in its C; for gp data, the offset, under the owner's rule |
+| Jump tables, 3D maths unit, system calls | `__jump_indirect(...)`; "coprocessor ... not lifted"; `__jump_indirect(0xb0)` | Our reader keeps table cases in their function. Unit instructions are shown as instructions |
+| Can we decode the code without a new package? | Capstone in `MIPS32` mode decodes every MIPS I instruction tried, but not the 3D unit's commands, `ctc2` or `rfe`, and it accepts newer instructions a PS1 lacks. `MIPS2` mode alone decodes almost nothing | Our reader reads the bits itself. Capstone only writes the text for `asm`; the few it misses are written by us |
+| Emulation | Unicorn runs little-endian MIPS32 and gave the right result for 11 of 11 known functions. Memory at `0x80010000` is not found: its MIPS model moves `0x8xxxxxxx` to low memory, so we map at `address & 0x1FFFFFFF`. It stops on unit commands, system calls and `syscall` | Same optional extra as Wii. Those cases end as DID NOT FINISH |
+| A referee that is neither reader | `ld.lld --emit-relocs` keeps `R_MIPS_26`, `R_MIPS_HI16`, `R_MIPS_LO16` and `R_MIPS_32` records | Referee: the linker's records of the known program |
+| Fixtures | `zig cc -target mipsel-freestanding-eabi -mcpu=mips1` builds the C (it warns that MIPS I is experimental). zig forces a flag that rules out gp-relative code, and its assembler lacks most unit instructions | The C program is built by zig. gp data, a jump table, unit commands and a system call are assembled by hand, unit commands as `.word` |
+| How is a real main program laid out? | One block: data, then code, then data. The header names no code range, often no gp value and no zero-filled range; the start code sets gp and clears memory after the file | Our reader works out the code range. The view adds the console's memory after the file as zero-filled |
+| What did a real main program show that the known one lacked? | A trap word of a later MIPS chip (`tge`) after divisions, where a `break` would stand. Read as "not an instruction", it hid every function behind it | The six trap instructions count as code. The known program now carries one |
+| Disc images | Not encrypted: plain ISO 9660 in raw sectors | Not read in this feature (owner's rule: he extracts). Refused with a hint |

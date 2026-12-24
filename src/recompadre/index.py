@@ -17,7 +17,7 @@ import capstone
 from .trace import trace
 from .util import Lock, atomic
 
-FORMAT = 3
+FORMAT = 4
 KINDS = ["call", "jmp", "jcc", "address-taken", "read", "write", "read+write", "call-through-slot",
          "jmp-through-slot", "absolute-imm", "pointer", "image-relative?"]
 CALL, JMP, JCC, LEA, READ, WRITE, RW, CALLSLOT, JMPSLOT, IMM, PTR, REL = range(12)
@@ -38,6 +38,9 @@ UNARY_RW = {"inc", "dec", "neg", "not", "shl", "shr", "sar", "rol", "ror", "rcl"
 
 
 def decoder(arch="x86"):
+    if arch == "mips":
+        from .psx import Decoder
+        return Decoder()
     m = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64) if arch == "x86" else capstone.Cs(capstone.CS_ARCH_PPC, capstone.CS_MODE_32 | capstone.CS_MODE_BIG_ENDIAN | capstone.CS_MODE_PS)
     m.detail = False
     return m
@@ -107,9 +110,9 @@ class Index:
         ptrs = list(img.pointers())
         const = {a: t for a, t in ptrs if not img.sec(a).write}      # pointers in read-only memory
         first_data = min((s.rva for s in img.sections if not s.exec), default=0)
-        if img.arch == "ppc":                                    # console code has a reader of its own
-            from . import ppc
-            rows, count, vec, bad, traced = ppc.scan(img, ents)
+        if img.arch != "x86":                                    # console code has a reader of its own
+            from . import ppc, psx
+            rows, count, vec, bad, traced = (ppc if img.arch == "ppc" else psx).scan(img, ents)
             code = []
         for s in code:
             lo, hi = s.rva, s.rva + min(s.vsize or s.rawsize, s.rawsize)

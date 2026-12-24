@@ -45,6 +45,11 @@ def kind_of(path):
         return "native", {183: "ARM64 Linux or Android program", 40: "ARM Linux or Android program", 3: "32-bit Linux program", 243: "RISC-V program", 8: "MIPS program"}.get(m, "Linux-style program")
     if h[:4] == b"\0asm":
         return "wasm", "WebAssembly module"
+    if h[:8] == b"PS-X EXE":
+        return "strict", "PlayStation 1 game program"
+    if path.lower().endswith(".cue") or h[:12] == b"\0" + b"\xff" * 10 + b"\0":       # a cue sheet, or the raw sectors of a CD
+        from .psx import NO_DISC
+        raise Fail(f"{os.path.basename(path)} {NO_DISC}")
     size = os.path.getsize(path)
     if path.lower().endswith(".dol") and dol.looks_like_dol(h, size):
         return "strict", "Wii or GameCube main game file"

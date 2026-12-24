@@ -139,7 +139,7 @@ def check(s, text):
         if kind == "callers":
             direct, loads, taken = s.call_sites(r)
             v, why = _same(_sites(s, b), {x[1] for x in direct}, "every direct call in the raw code")
-            if v == TRUE and s.img.arch == "ppc":                # console code: the second reader must list the same
+            if v == TRUE and s.img.arch != "x86":                # console code: the second reader must list the same
                 z, cut = s.z.callers(r)
                 mine = {x[1] for x in direct}
                 if z - mine or (mine - z and not cut):
@@ -152,7 +152,7 @@ def check(s, text):
             ks = (WRITE, RW) if kind == "writes" else (READ, RW)
             got = {x[1] for x in s.refs(r) if x[2] in ks} | {x[1] for x in s.ix.covering(r) if x[2] in ks}
             v, why = _same(_sites(s, b), got, f"every {kind[:-1]} that can be traced in the raw code; pointers passed in or kept in memory are not covered")
-            if v == TRUE and s.img.arch == "ppc":                # console addresses are built in two steps: the second reader must see them too
+            if v == TRUE and s.img.arch != "x86":                # console addresses are built in two steps: the second reader must see them too
                 seen = s.confirms(r, got)
                 if seen != got:
                     return UNKNOWN, f"only our reader sees the {kind[:-1]} at " + ", ".join(f"{x:X}" for x in sorted(got - seen)[:6]) + "; the second engine does not name this address there"

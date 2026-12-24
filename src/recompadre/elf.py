@@ -260,7 +260,7 @@ def open_image(path):
     try:
         if not os.path.isdir(path):                              # a game folder. Opening a folder fails in a different way on each system
             with open(path, "rb") as f:
-                h = f.read(6)
+                h = f.read(8)
                 m = h[:4]
     except OSError as e:
         raise Fail(f"cannot open {path}: {e}")
@@ -268,6 +268,6 @@ def open_image(path):
         return Image(path)
     if m[:2] == b"MZ":
         return Base(path)
-    from . import ppc
-    return ppc.open_image(path)
+    from . import ppc, psx
+    return (psx if h == b"PS-X EXE" else ppc).open_image(path)
     raise Fail(f"{os.path.basename(path)} is not a 64-bit Windows or Linux program, so it does not get the full treatment yet. Try zword alone: recompadre z inspect {path}")
