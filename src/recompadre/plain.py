@@ -1,4 +1,4 @@
-"""Every other kind of program: ARM, 32-bit, macOS, Java, .NET, WebAssembly. Same commands, one engine (zword)."""
+"""Every other kind of program: ARM, 32-bit, macOS, Java, .NET, JavaScript, WebAssembly. Same commands."""
 import hashlib
 import json
 import os
@@ -6,7 +6,7 @@ import re
 import struct
 import zipfile
 
-from . import managed, readable
+from . import jsfiles, managed, readable
 from .util import Fail, atomic, clean
 from .zword import Zword
 
@@ -14,7 +14,9 @@ ONE = "ONE ENGINE: this kind of program is read by zword alone, so nothing here 
 
 
 def kind_of(path):
-    """('strict' | 'native' | 'java' | 'net' | 'wasm' | 'dex', a name for people)"""
+    """('strict' | 'native' | 'java' | 'net' | 'wasm' | 'dex' | 'js' | 'jsc', a name for people)"""
+    if os.path.isdir(path):
+        return "js", "JavaScript app or folder"
     try:
         with open(path, "rb") as f:
             h = f.read(4096)
@@ -55,7 +57,15 @@ def kind_of(path):
             return "dex", "Android app"
         if any(n.endswith(".class") for n in names):
             return "java", "Java program"
+        if jsfiles.in_zip(path):
+            return "js", "JavaScript archive"
         raise Fail(f"{os.path.basename(path)} is an archive with no program code in it. Unpack it and add the program inside.")
+    if h[:4] == b"Cr24" or path.lower().endswith(".asar"):
+        return "js", "browser extension" if h[:4] == b"Cr24" else "packed desktop app code"
+    if h[2:4] == b"\xde\xc0":
+        return "jsc", "compiled JavaScript (V8)"
+    if jsfiles.looks_like_js(path, h):
+        return "js", "JavaScript"
     return "native", "program"
 
 
@@ -100,6 +110,10 @@ class Plain:
     # ------------------------------------------------------------ Android, Java, .NET: read twice
     @property
     def code(self):
+        if self._code is None and self.kind == "js":
+            from . import js
+            self._code = js.load(self.path, self.cfg["sha256"])
+            self.what = self._code.files.what
         if self._code is None:
             self._code = managed.load(self.path, self.kind)
         return self._code
@@ -258,16 +272,50 @@ def _native(c, a, say):
         say(f"{j.get('total', 0)} name(s) contain '{a.text or 'a'}'. A stripped program keeps few names; use strings to find your way in.")
 
 
+def spot(c, u):
+    """line:column in JavaScript, an offset elsewhere"""
+    w = getattr(c.code, "where", None)
+    return "{}:{}".format(*w(u.method, u.at)) if w else f"+{u.at}"
+
+
+def differs(c, i):
+    """what the two readers disagree about in a method"""
+    if c.kind == "js":
+        from . import jscmd
+        return jscmd.compare(c, i)[0]
+    return c.compare(i, c.steps(c.code.methods[i])[1])[0]
+
+
 LIMIT = "found by name in the code. Calls made by reflection, by name at run time, or from native libraries are not in this list."
 
 
 def _site(c, u):
     m = c.code.methods[u.method]
-    return f"{m.name} +{u.at}"
+    return f"{m.name} {spot(c, u)}"
 
 
 def _managed(c, a, say):
     code, cmd = c.code, a.cmd
+    if c.kind == "js":
+        from . import jscmd
+        if cmd in ("dec", "map", "save", "selftest"):
+            return {"dec": jscmd.dec, "map": jscmd.show_map, "save": jscmd.save, "selftest": jscmd.selftest}[cmd](c, a, say)
+        if cmd == "diff":
+            o = Plain(c.project, a.new)
+            if o.kind != "js":
+                raise Fail(f"{a.new} is not JavaScript")
+            return jscmd.diff(c, o, a, say)
+        if cmd == "at":
+            m = re.fullmatch(r"(.+?):(\d+)(?::(\d+))?", a.address)
+            i = code.inner(m[1], int(m[2]), int(m[3] or 1)) if m else None
+            if i is None:
+                raise Fail("write it as FILE:LINE:COLUMN, with a file name that `map` or `functions` shows")
+            o = jscmd.original(c, i)
+            say(f"{a.address} is in {code.methods[i].name}  ({code.methods[i].id})" + (f"; in the original source: {clean(o[0])} line {o[1]}" if o else ""))
+            return
+    if cmd == "path":
+        from . import jscmd
+        return jscmd.path(c, a, say)
     if cmd == "functions":
         fs = c.find(a.text) if a.text else c.functions()
         t = (a.text or "").lower()
@@ -319,23 +367,30 @@ def _managed(c, a, say):
     elif cmd in ("callers", "callees"):
         if cmd == "callees":
             i = code.by_name[c.one(a.address)]
-            us = [u for u in code.of.get(i, []) if u.kind in ("call", "lambda")]
+            us = [u for u in code.of.get(i, []) if u.kind in CALLS(c)]
             for u in us:
-                say(f"  +{u.at}  {u.kind}  {u.target}")
+                say(f"  {spot(c, u)}  {u.kind}  {u.target}" + (f"  \"{clean(u.how)}\"" if u.kind == "message" else ""))
             say(f"{len(us)} call(s) in {code.methods[i].name}")
             return
         t = c.one(a.address, dict.fromkeys([m.name for m in code.methods] + [u.target for u in code.uses if u.kind == "call"]))
-        us = [u for u in code.to.get(t, []) if u.kind in ("call", "lambda")]
-        say(f"{len(us)} call(s) to {t}, {LIMIT}")
+        us = [u for u in code.to.get(t, []) if u.kind in CALLS(c)]
+        say(f"{len(us)} call(s) to {t}, {limit(c)}")
         for u in us[:a.limit]:
-            say(f"  {_site(c, u)}" + ("  (kept as a lambda or method reference)" if u.kind == "lambda" else ""))
+            say(f"  {_site(c, u)}" + ("  (handed over or kept, not called here)" if u.kind == "lambda" else f"  (by the message \"{clean(u.how)}\")" if u.kind == "message" else ""))
+        if len(us) > a.limit:
+            say(f"  ... {len(us) - a.limit} more; use --limit")
+        if c.kind == "js" and "::" in t:
+            last = re.split(r"::|[.#]", re.sub(r"@[\d:]+$", "", t))[-1]
+            n = [u for u in code.to.get("*." + last, []) if u.kind == "call"]
+            if n:
+                say(f"{len(n)} more call(s) to a method named {last} on something that cannot be identified; each may or may not be this one: xrefs *.{last}")
         kids = [k for k, p in code.parent.items() if p == t.split("::")[0] and f"{k}::{t.split('::')[1]}" in code.by_name]
         if kids:
             say(f"also look at the versions in child classes: {', '.join(kids[:8])}")
     elif cmd == "xrefs":
         t = c.one(a.address, dict.fromkeys([u.target for u in code.uses if u.kind != "string"] + [m.name for m in code.methods]))
         us = code.to.get(t, [])
-        say(f"{len(us)} use(s) of {t}, {LIMIT}")
+        say(f"{len(us)} use(s) of {t}, {limit(c)}")
         for u in us[:a.limit]:
             say(f"  {u.kind:7}  {_site(c, u)}")
     elif cmd == "strings":
@@ -368,7 +423,7 @@ def _managed(c, a, say):
         i = code.by_name[t]
         for u in dict.fromkeys((u.kind, u.target) for u in code.of.get(i, []) if u.kind in ("call", "write")):
             say(f"- `claim: {'calls' if u[0] == 'call' else 'writes'} {t} -> {u[1]}`")
-        us = sorted({code.methods[u.method].name for u in code.to.get(t, [])})
+        us = sorted({code.methods[u.method].name for u in code.to.get(t, []) if u.kind in CALLS(c)})
         if len(us) <= 12:
             say(f"- `claim: callers {t} = {' ; '.join(us) or 'none'}`")
         say("\nThey say what the code touches, not what it is for: that part is yours.")
@@ -399,9 +454,20 @@ def _managed(c, a, say):
         raise Fail(f"`{cmd}` does not work on a {c.what} yet. Everything zword can do with it is under: z")
 
 
+def CALLS(c):
+    return ("call", "lambda", "new", "message") if c.kind == "js" else ("call", "lambda")
+
+
+def limit(c):
+    if c.kind == "js":
+        from . import jscmd
+        return jscmd.KNOWN
+    return LIMIT
+
+
 def claim(c, text):
     """check a claim about Android, Java or .NET code. Two readers must agree before it is TRUE"""
-    if c.kind not in ("java", "net", "dex"):
+    if c.kind not in ("java", "net", "dex", "js"):
         return "CANNOT CHECK", "this kind of program is read by one engine only, so nothing can confirm it"
     code = c.code
     kind, _, rest = text.strip().partition(" ")
@@ -412,12 +478,17 @@ def claim(c, text):
                 return "UNREADABLE", f"write it as: {kind} METHOD -> {'METHOD' if kind == 'calls' else 'FIELD'}"
             i = code.by_name[c.one(a)]
             want = {"calls": "call", "writes": "write", "reads": "read"}[kind]
-            t = c.one(b, dict.fromkeys(u.target for u in code.uses if u.kind == want))
-            at = [u.at for u in code.of.get(i, []) if u.kind == want and u.target == t]
+            t = c.one(b, dict.fromkeys([u.target for u in code.uses if u.kind == want] + ([m.name for m in code.methods] if want == "call" and c.kind == "js" else [])))
+            ks = ("call", "new") if kind == "calls" and c.kind == "js" else (want,)
+            at = [u.at for u in code.of.get(i, []) if u.kind in ks and u.target == t]
             if at:
-                d, _ = c.compare(i, c.steps(code.methods[i])[1])
-                return ("TRUE", "at " + ", ".join(f"+{x}" for x in at) + "; both readers agree") if not d else ("CANNOT CHECK", "the two readers disagree about this method: " + d[0])
-            has = [u.target for u in code.of.get(i, []) if u.kind == want]
+                d = differs(c, i)
+                return ("TRUE", "at " + ", ".join(spot(c, u) for u in code.of.get(i, []) if u.kind in ks and u.target == t) + "; both readers agree") if not d else ("CANNOT CHECK", "the two readers disagree about this method: " + d[0])
+            has = [u.target for u in code.of.get(i, []) if u.kind in ks]
+            last = re.split(r"::|[.#]", re.sub(r"@[\d:]+$", "", t))[-1]
+            maybe = [u for u in code.of.get(i, []) if c.kind == "js" and u.kind in ks and (u.target[:1] == "?" or u.target in ("*." + last, "*[...]"))]
+            if maybe:
+                return "CANNOT CHECK", f"nothing proves it, but the call at {spot(c, maybe[0])} goes to {maybe[0].target}, which cannot be identified from the code"
             return "FALSE", f"it {kind} " + (", ".join(dict.fromkeys(has[:6])) if has else "nothing")
         if kind == "callers":
             a, eq, b = rest.partition(" = ")
@@ -425,9 +496,9 @@ def claim(c, text):
                 return "UNREADABLE", "write it as: callers METHOD = METHOD ; METHOD   (or: none)"
             t = c.one(a)
             want = set() if b.strip() == "none" else {c.one(x) for x in b.split(" ; ")}
-            got = {code.methods[u.method].name for u in code.to.get(t, []) if u.kind in ("call", "lambda")}
+            got = {code.methods[u.method].name for u in code.to.get(t, []) if u.kind in CALLS(c)}
             if want == got:
-                return "TRUE", f"{len(got)} calling method(s), {LIMIT}"
+                return "TRUE", f"{len(got)} calling method(s), {limit(c)}"
             return "FALSE", "; ".join(filter(None, ("missing: " + ", ".join(sorted(got - want)[:6]) if got - want else "", "not a caller: " + ", ".join(sorted(want - got)[:6]) if want - got else "")))
         if kind == "text":
             a, arrow, b = rest.partition(" -> ")
@@ -450,19 +521,28 @@ def run(c, a, say):
             say(f"zword: {len(c.functions()):,} functions")
         else:
             say(f"{len(c.code.methods):,} methods, {len(c.code.uses):,} calls, field uses and strings" + (f"; {c.code.bad} part(s) could not be read" if c.code.bad else ""))
-            if c._zipped():
+            if c.kind == "js":
+                q = [m for m in c.code.j["mods"] if m[4] != "file"]
+                say(f"{c.what}: {len(c.code.j['assets']):,} file(s)" + (f", {len(q):,} original files found inside bundles" if q else "") + (f", {len(c.code.j['maps'])} with a source map" if c.code.j["maps"] else ""))
+                for n in c.code.files.notes[:6]:
+                    say("NOTE " + n)
+                if c.code.files.skipped:
+                    say(f"NOTE {c.code.files.skipped:,} files in node_modules were not read; add that folder as its own target if you need it")
+            elif c._zipped():
                 with zipfile.ZipFile(c.path) as z:
                     so = [n for n in z.namelist() if n.endswith(".so")]
                 if so:
                     say(f"it also contains {len(so)} native librar{'y' if len(so) == 1 else 'ies'}, such as {clean(so[0])}. Unpack one and add it as its own target.")
-        say("commands: " + ("functions dec asm xrefs callers callees strings at run z" if c.kind == "native" else "functions dec z" if c.kind == "wasm" else "functions dec callers callees xrefs strings claim check draft selftest z"))
+        say("commands: " + ("functions dec asm xrefs callers callees strings at run z" if c.kind == "native" else "functions dec z" if c.kind == "wasm" else "functions dec map at callers callees xrefs strings path diff save claim check draft selftest" if c.kind == "js" else "functions dec callers callees xrefs strings path claim check draft selftest z"))
         return
     if a.cmd == "z":
         from . import zword
+        if c.kind == "js":
+            raise Fail("zword does not read JavaScript")
         say(ONE)
         say(c.z._run([a.zcmd, c.path if a.zcmd in zword.WANTS_PATH else c.cfg["sha256"], *a.args, *([] if a.zcmd in ("inspect", "resources") else ["--store", c.z.store])]))
         return
-    if c.kind in ("java", "net", "dex"):
+    if c.kind in ("java", "net", "dex", "js"):
         return _managed(c, a, say)
     say(ONE)
     if a.cmd == "claim":

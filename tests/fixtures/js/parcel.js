@@ -1,0 +1,3 @@
+!function(){var e="undefined"!=typeof globalThis?globalThis:self,t={},o={},r=e.parcelRequire94c2;null==r&&((r=function(e){if(e in t)return t[e].exports;if(e in o){var r=o[e];delete o[e];var n={id:e,exports:{}};return t[e]=n,r.call(n.exports,n,n.exports),n.exports}}).register=function(e,t){o[e]=t},e.parcelRequire94c2=r);var n=r.register;
+n("kM5x1",function(e,t){Object.defineProperty(e.exports,"save",{get:()=>o,set:e=>o=e,enumerable:!0});var o;o=function(e,t){localStorage.setItem("shop:"+e,JSON.stringify(t))}}),
+r.register("9aBc2",function(e,t){var o=r("kM5x1").save;let n=[];e.exports={addToCart:function(e){return!!e&&(n.push(e),o("cart",n),!0)},items:()=>n}});var a=r("9aBc2");document.querySelector("#buy").addEventListener("click",()=>a.addToCart({price:3}))}();

@@ -9,6 +9,7 @@ import re
 import time
 
 from .elf import open_image
+from .jsfiles import Files
 from .pe import sha256
 from .util import Fail, Lock, atomic
 
@@ -18,6 +19,10 @@ FILE = "recompadre.json"
 PROVIDED = (r"^(api-ms-win-(crt|core|security|eventing)|ucrtbase|msvcp\d|msvcrt|vcruntime\d|concrt\d|kernel32|kernelbase|ntdll|user32|gdi32|"
             r"advapi32|shell32|shlwapi|ole32|oleaut32|combase|rpcrt4|ws2_32|winhttp|wininet|crypt32|bcrypt|secur32|dxgi|d3d11|d3d12|"
             r"d3dcompiler_47|dwmapi|winmm|version|setupapi|cfgmgr32|imm32|comctl32|comdlg32|mfplat|mfreadwrite|xinput|xaudio2|dbghelp|psapi|iphlpapi)")
+
+
+def fingerprint(path):
+    return Files(path).fingerprint() if os.path.isdir(path) else sha256(path)
 
 
 class Project:
@@ -68,7 +73,7 @@ class Project:
         path = os.path.abspath(path)
         if kind_of(path)[0] == "strict":
             open_image(path)              # refuses a damaged file early
-        name = name or re.sub(r"[^A-Za-z0-9_-]", "-", os.path.splitext(os.path.basename(path))[0])
+        name = name or re.sub(r"[^A-Za-z0-9_-]", "-", os.path.splitext(os.path.basename(path))[0]) or "app"
         if not re.fullmatch(r"[A-Za-z0-9_-]+", name):
             raise Fail("a target name is letters, digits, - and _")
         if name in self.cfg["targets"]:
@@ -77,7 +82,7 @@ class Project:
             rel = os.path.relpath(path, self.root)
         except ValueError:                # another drive on Windows
             rel = path
-        t = {"path": (path if rel.startswith("..") else rel).replace("\\", "/"), "sha256": sha256(path), "names": {}, "facts": []}
+        t = {"path": (path if rel.startswith("..") else rel).replace("\\", "/"), "sha256": fingerprint(path), "names": {}, "facts": []}
 
         def ch(c):
             c["targets"][name] = t
@@ -91,7 +96,7 @@ class Project:
         if not t:
             raise Fail(f"no target '{name}'. Known: {', '.join(self.cfg['targets']) or 'none'}")
         path = os.environ.get("RECOMPADRE_TARGET_" + name.upper().replace("-", "_")) or os.path.join(self.root, t["path"])
-        if not os.path.isfile(path):
+        if not os.path.exists(path):
             raise Fail(f"target '{name}' not found at {path}")
         work = os.path.join(self.cache, t["sha256"][:16])
         os.makedirs(work, exist_ok=True)
@@ -103,7 +108,7 @@ class Project:
 
     def _verify(self, name, path, want, work):
         st = os.stat(path)
-        key = f"{os.path.abspath(path)}|{st.st_size}|{st.st_mtime_ns}"
+        key = f"{os.path.abspath(path)}|" + (Files.stamp_of(path) if os.path.isdir(path) else f"{st.st_size}|{st.st_mtime_ns}")
         p = os.path.join(work, "verified.json")
         try:
             with open(p) as f:
@@ -111,7 +116,7 @@ class Project:
                     return
         except (OSError, ValueError, KeyError):
             pass
-        got = sha256(path)
+        got = fingerprint(path)
         if got != want:
             raise Fail(f"WRONG FILE for target '{name}'. Expected SHA-256 {want}, found {got}. Addresses, names and facts in this "
                        f"project belong to the expected file. If this is a new version, add it as its own target.")

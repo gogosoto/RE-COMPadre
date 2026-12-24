@@ -159,6 +159,30 @@
       "question": "Live watching: additions beyond REA",
       "answer": "The owner asked for innovations. Added: 'what did that?', live calls as claims, real inputs for rewrite tests, and comparing running code with the file.",
       "date": "2026-12-23"
+    },
+    {
+      "stage": "feature",
+      "question": "JavaScript: what is in the first version?",
+      "answer": "Desktop (Electron) apps, website code, live pages, and WebAssembly and compiled JS.",
+      "date": "2026-12-23"
+    },
+    {
+      "stage": "feature",
+      "question": "JavaScript: what may an agent do on a live page?",
+      "answer": "Watch and click, as REA does, in a separate temporary browser, once live watching is switched on for the project.",
+      "date": "2026-12-23"
+    },
+    {
+      "stage": "feature",
+      "question": "JavaScript: new package",
+      "answer": "tree-sitter and tree-sitter-javascript (MIT), built in.",
+      "date": "2026-12-23"
+    },
+    {
+      "stage": "feature",
+      "question": "JavaScript: what proves it works?",
+      "answer": "A score against open-source originals we squash ourselves, and a race against REA on the same real apps.",
+      "date": "2026-12-23"
     }
   ],
   "features": {
@@ -173,10 +197,16 @@
         "title": "JavaScript apps and websites",
         "size": "large",
         "weight": "T2",
-        "spec": "",
-        "branch": "",
-        "base": "",
-        "screens": []
+        "spec": "specs/002-javascript",
+        "branch": "main",
+        "base": "5daa36ebc1a27e4437dae84b3a3b1fc260f5e1ee",
+        "screens": [],
+        "steps": {
+          "research": true,
+          "questions": true,
+          "specify": true,
+          "planShown": true
+        }
       },
       {
         "id": "full-android",

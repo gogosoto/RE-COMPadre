@@ -26,7 +26,7 @@ start
   init PROGRAM             start a project here and run the self-test
   add PROGRAM --name N     add another program or DLL
   config notes|source DIR  tell it where your notes or your own source code are
-ask   (ADDR is an address or a name; for Android, Java and .NET use names such as Class::method)
+ask   (ADDR is an address or a name; for Android, Java, .NET and JavaScript use names such as Class::method)
   dec ADDR...              decompile; AVX translated to C (--raw shows the instructions); calls cross-checked
   asm ADDR | LO-HI         raw instructions  (-n N, -b shows bytes)
   xrefs ADDR               everything that reads, writes, calls or points at ADDR
@@ -35,6 +35,8 @@ ask   (ADDR is an address or a name; for Android, Java and .NET use names such a
   path FROM TO             shortest call path  (--indirect)
   strings TEXT             find text and its users  (-i, --regex)
   functions [TEXT]         named functions or methods
+  map [TEXT]               JavaScript apps: start, windows, messages, pages, web addresses
+  save DIR                 JavaScript: write the original files, taken apart and tidied, to a new folder
   imports [TEXT]           imports with slot, thunk and use count
   bytes ADDR [LEN]         -t hex|u8|u16|u32|u64|f32|f64|ptr|guid
   find "48 8B ?? 05"       byte pattern
@@ -830,7 +832,11 @@ def cmd_name(c, a, say):
     say(f"{r:X} = {a.name}" + (f"  (was {old['name']})" if old else ""))
 
 
-ASK = {"watch": cmd_watch, "watched": cmd_watched, "programs": cmd_programs, "z": cmd_z, "functions": cmd_functions, "status": cmd_status, "at": cmd_at, "asm": cmd_asm, "dec": cmd_dec, "xrefs": cmd_xrefs, "callers": cmd_callers, "callees": cmd_callees, "strings": cmd_strings,
+def cmd_js(c, a, say):
+    raise Fail(f"`{a.cmd}` works on JavaScript apps and code. Use functions, imports and strings here")
+
+
+ASK = {"map": cmd_js, "save": cmd_js, "watch": cmd_watch, "watched": cmd_watched, "programs": cmd_programs, "z": cmd_z, "functions": cmd_functions, "status": cmd_status, "at": cmd_at, "asm": cmd_asm, "dec": cmd_dec, "xrefs": cmd_xrefs, "callers": cmd_callers, "callees": cmd_callees, "strings": cmd_strings,
        "imports": cmd_imports, "bytes": cmd_bytes, "path": cmd_path, "find": cmd_find, "run": cmd_run, "notes": cmd_notes, "audit": cmd_audit, "claim": cmd_claim,
        "check": cmd_check, "draft": cmd_draft, "same": cmd_same, "diff": cmd_diff, "port": cmd_port, "selftest": cmd_selftest, "name": cmd_name}
 QUIET = {"port", "status", "selftest", "name", "check", "claim", "audit", "notes"}
@@ -871,6 +877,8 @@ def parser():
     add("callees", ad)
     add("strings", pos("text"), flag("-i", "--ignore-case"), flag("--regex"), num("--limit", d=15))
     add("functions", pos("text", nargs="?"), num("--limit", d=60))
+    add("map", pos("text", nargs="?"), num("--limit", d=40))
+    add("save", pos("dir"))
     add("imports", pos("text", nargs="?"), num("--limit", d=40), flag("--full"))
     add("bytes", ad, pos("length", nargs="?", default="64"), (("-t", "--type"), {"default": "hex", "choices": "hex u8 u16 u32 u64 f32 f64 ptr guid".split()}))
     add("path", pos("source"), pos("dest"), num("--depth", d=12), flag("--indirect"))
@@ -917,7 +925,7 @@ def execute(argv):
                 c = plain.Plain(pr, n)
                 say(f"added '{n}': {c.name}, {c.what}, SHA-256 {c.cfg['sha256']}")
                 plain.run(c, argparse.Namespace(cmd="status"), say)
-                if c.kind in ("dex", "java", "net"):
+                if c.kind in ("dex", "java", "net", "js"):
                     return plain.run(c, argparse.Namespace(cmd="selftest", sample=25, seed=1), say) or 0, "\n".join(say.lines)
                 say(plain.ONE)
                 return 0, "\n".join(say.lines)
