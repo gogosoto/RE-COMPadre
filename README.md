@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/logo.png" alt="RE-COMPadre logo: a raccoon gunslinger with a sheriff's star on his hat and a red bandana" width="240">
+<img src="assets/logo.png" alt="RE-COMPadre logo: the head of a raccoon gunslinger with a sheriff's star on his hat, a red bandana and two crossed revolvers" width="240">
 
 # RE-COMPadre
 
