@@ -34,6 +34,6 @@
 ## Phase 6: US4, proof and finish
 
 - [ ] T015 [US4] Referee benchmark in `benchmarks/wii/` and its numbers in `benchmarks/README.md` (FR-019, SC-001, SC-002, SC-004)
-- [ ] T016 README, `docs/MANUAL.md`, `docs/MCP.md`, `skills/recompadre/SKILL.md`, help text (FR-020)
-- [ ] T017 Security gate, review for excess, full tests on Windows and Linux
+- [x] T016 README, `docs/MANUAL.md`, `docs/MCP.md`, `skills/recompadre/SKILL.md`, help text (FR-020)
+- [x] T017 Security gate, review for excess, full tests on Windows and Linux
 - [x] T018 `save DIR` on native programs: every function as C with what was checked, calls and strings, in `src/recompadre/export.py` (asked for after the plan: "lets go for a full decompile")

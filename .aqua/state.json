@@ -217,25 +217,11 @@
     },
     "queue": [
       {
-        "id": "wii-gamecube",
-        "title": "Wii and GameCube games, double-checked",
-        "size": "large",
-        "weight": "T2",
-        "spec": "specs/003-wii-gamecube",
-        "branch": "main",
-        "base": "7dd01cf",
-        "screens": [],
-        "steps": {
-          "research": true,
-          "questions": true,
-          "trackerOpen": {
-            "skipped": "no tracker"
-          },
-          "specify": true,
-          "planShown": true,
-          "securityGate": true,
-          "excessReview": true
-        }
+        "id": "wii-referee-benchmark",
+        "title": "Wii and GameCube: referee numbers in benchmarks/ (task T015 of specs/003)",
+        "size": "small",
+        "weight": "T1",
+        "spec": "specs/003-wii-gamecube"
       },
       {
         "id": "full-android",
@@ -403,6 +389,38 @@
         "screens": [],
         "steps": {},
         "date": "2026-12-24"
+      },
+      {
+        "id": "wii-gamecube",
+        "title": "Wii and GameCube games, double-checked",
+        "size": "large",
+        "weight": "T2",
+        "spec": "specs/003-wii-gamecube",
+        "branch": "main",
+        "pr": "",
+        "tracker": "",
+        "tests": {
+          "unit": "pass (207 tests, Windows and Linux)",
+          "smoke": "pass",
+          "e2e": "not set up"
+        },
+        "screens": [],
+        "steps": {
+          "research": true,
+          "questions": true,
+          "trackerOpen": {
+            "skipped": "no tracker"
+          },
+          "specify": true,
+          "planShown": true,
+          "securityGate": true,
+          "excessReview": true,
+          "tests": true
+        },
+        "date": "2026-12-24",
+        "traceGaps": [
+          "T015 open: the referee numbers are not in benchmarks/ yet. The referee check itself runs as a test (tests/test_wii.py)."
+        ]
       }
     ]
   },
