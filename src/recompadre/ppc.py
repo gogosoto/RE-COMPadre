@@ -4,7 +4,9 @@ It works from the bytes alone: where functions start, which instruction calls wh
 which address. An address is often built in two steps (the upper half in one instruction, the lower half in a later one).
 Such an address is reported only when the register holds the same value on every path that leads to its use."""
 import bisect
+import functools
 import os
+import re
 import struct
 import sys
 from array import array
@@ -104,9 +106,10 @@ class Image(Base):
             self._ptrs = sorted(known.items())
         return self._ptrs
 
+    @functools.cache                                             # noqa: B019  one image lives as long as the program that reads it
     def bases(self):
         """{13: address, 2: address}: the two registers a game sets once at its start and then uses to reach small data"""
-        found = {13: set(), 2: set()}
+        found = {13: {}, 2: {}}                                  # value -> the first place that sets it
         for s in self.sections:
             if not s.exec:
                 continue
@@ -116,10 +119,14 @@ class Image(Base):
                 if x >> 16 in (0x3DA0, 0x3C40):
                     r, y = (13 if x >> 16 == 0x3DA0 else 2), w[i + 1]
                     if y >> 16 == (0x61AD if r == 13 else 0x6042):
-                        found[r].add((x & 0xFFFF) << 16 | y & 0xFFFF)
+                        found[r].setdefault((x & 0xFFFF) << 16 | y & 0xFFFF, s.rva + 4 * i)
                     elif y >> 16 == (0x39AD if r == 13 else 0x3842):
-                        found[r].add((((x & 0xFFFF) << 16) + (y & 0xFFFF) - ((y & 0x8000) << 1)) & M)
-        return {r: next(iter(v)) for r, v in found.items() if len(v) == 1 and self.sec(next(iter(v)) - 1 if not self.sec(next(iter(v))) else next(iter(v)))}
+                        found[r].setdefault((((x & 0xFFFF) << 16) + (y & 0xFFFF) - ((y & 0x8000) << 1)) & M, s.rva + 4 * i)
+        if len(found[13]) == 1 and len(found[2]) > 1:            # other code may borrow register 2. The start code sets both side by side
+            at = next(iter(found[13].values()))
+            found[2] = {v: a for v, a in found[2].items() if abs(a - at) <= 32}
+        near = lambda v: any(s.rva < v + 0x8000 and s.end > v - 0x8000 for s in self.sections)      # noqa: E731  it points up to 32 KB past the data it reaches
+        return {r: next(iter(v)) for r, v in found.items() if len(v) == 1 and near(next(iter(v)))}
 
     def unwind(self):
         """[(start, end, start)] of every function, found by following the code"""
@@ -378,3 +385,43 @@ def scan(img, ents):
                     rows.append((v << 48) | (a << 16) | VIA | (k << 4) | wd)
                     traced += 1
     return rows, count, ps, bad, traced
+
+
+MATHS = {"fadd": "{1} + {2}", "fsub": "{1} - {2}", "fmul": "{1} * {2}", "fdiv": "{1} / {2}", "fmr": "{1}", "fneg": "-{1}", "fabs": "fabs({1})", "fnabs": "-fabs({1})",
+         "frsp": "(float){1}", "fctiwz": "(int){1}", "fctiw": "round({1})", "fsel": "{1} >= 0 ? {2} : {3}", "fmadd": "{1} * {2} + {3}", "fmsub": "{1} * {2} - {3}",
+         "fnmadd": "-({1} * {2} + {3})", "fnmsub": "-({1} * {2} - {3})", "fres": "about(1 / {1})", "frsqrte": "about(1 / sqrt({1}))"}
+SPOT = re.compile(r"(-?(?:0x[0-9a-f]+|\d+))\(r(\d+)\)")
+
+
+def maths(img, op, args, to=None):
+    """one instruction on decimal numbers as a line of C, or None. f0 to f31 and r0 to r31 are the processor's own registers.
+    to: the address it reads or writes, when the index knows it"""
+    a = args.split(", ")
+    m = re.fullmatch(r"(lf|stf)([sd])(u?)(x?)", op)
+    if m:
+        kind, s = ("float", 4) if m[2] == "s" else ("double", 8)
+        reg = lambda x: "ppc32_r1" if x == "r1" else x               # noqa: E731
+        if m[4]:
+            where, up = (f"{reg(a[1])} + {a[2]}" if a[1] not in ("0", "r0") else a[2]), a[1]
+        else:
+            p = SPOT.fullmatch(a[1])
+            if not p:
+                return None
+            v, up = int(p[1], 0), "r" + p[2]
+            at = img.bases().get(int(p[2]))
+            if at is not None:
+                b = img.read(at + v, s) if m[1] == "lf" and p[2] == "2" else None
+                if b and len(b) == s:                                # register 2 leads to the constants
+                    return f"{a[0]} = {struct.unpack('>f' if s == 4 else '>d', b)[0]:.7g};"
+                where = f"&{at + v:X}"
+            elif to is not None and not m[3]:                    # an address built in two steps: the index followed it
+                b = img.read(to, s) if m[1] == "lf" else None
+                return f"{a[0]} = *({kind}*)(&{to:X});" + (f"   // {struct.unpack('>f' if s == 4 else '>d', b)[0]:.7g} in the file" if b and len(b) == s else "") if m[1] == "lf" else f"*({kind}*)(&{to:X}) = {a[0]};"
+            else:
+                where = f"{reg(up)} {'-' if v < 0 else '+'} {abs(v):#x}"
+        w = f"*({kind}*)({where})"
+        return (f"{a[0]} = {w};" if m[1] == "lf" else f"{w} = {a[0]};") + (f" {up} = {where};" if m[3] else "")
+    q = MATHS.get(op) or MATHS.get(op[:-1] if op[-1] == "s" else "")
+    if q and len(a) == q.count("{") + 1:
+        return f"{a[0]} = {q.format(*a)};"
+    return None

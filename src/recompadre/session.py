@@ -3,8 +3,8 @@ import json
 import os
 import re
 
-from . import index as ix
-from .index import CALL, CALLSLOT, CODE_KINDS, IMM, JMP, JMPSLOT, LEA, PTR, READ, REL
+from . import index as ix, ppc
+from .index import CALL, CALLSLOT, CODE_KINDS, IMM, JMP, JMPSLOT, LEA, PTR, READ, REL, WRITE
 from .elf import open_image
 from .project import Notes
 from .util import Fail, Lock, atomic, clean, short
@@ -315,6 +315,9 @@ class Session:
                     o, note = self.deco(*ins)
                     asm = f"{ins[2]} {o}".strip()
                     c, why, feeds = tr.get(sa, (f"asm {{ {asm} }}", ", ".join(note), bool(LOGIC.match(asm))))
+                    plain = ppc.maths(self.img, ins[2], ins[3], next((x[1] for x in self.ix.out(sa, sa + 4) if x[2] in (READ, WRITE)), None)) if self.img.arch == "ppc" and not raw else None
+                    if plain:                                    # maths on decimal numbers, written from the instruction's own bytes
+                        c, why, feeds = plain, "", False
                     whole = t.strip().startswith("__opaque")
                     if c is None and whole:
                         hidden += 1

@@ -17,7 +17,7 @@ import capstone
 from .trace import trace
 from .util import Lock, atomic
 
-FORMAT = 2
+FORMAT = 3
 KINDS = ["call", "jmp", "jcc", "address-taken", "read", "write", "read+write", "call-through-slot",
          "jmp-through-slot", "absolute-imm", "pointer", "image-relative?"]
 CALL, JMP, JCC, LEA, READ, WRITE, RW, CALLSLOT, JMPSLOT, IMM, PTR, REL = range(12)

@@ -36,7 +36,7 @@ ask   (ADDR is an address or a name; for Android, Java, .NET and JavaScript use 
   strings TEXT             find text and its users  (-i, --regex)
   functions [TEXT]         named functions or methods
   map [TEXT]               JavaScript apps: start, windows, messages, pages, web addresses
-  save DIR                 the whole program as a new folder: C for every function, calls and strings (JavaScript: the original files, tidied)
+  save DIR                 the whole program as a folder made for reading: a file per function, names, calls and strings (JavaScript: the original files, tidied)
   imports [TEXT]           imports with slot, thunk and use count
   bytes ADDR [LEN]         -t hex|u8|u16|u32|u64|f32|f64|ptr|guid
   find "48 8B ?? 05"       byte pattern

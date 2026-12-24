@@ -544,7 +544,9 @@ def test_save_writes_every_function(s, tmp_path):
     assert len(rows) == sum(1 for b, p in zip(s.ix.fstart, s.ix.fparent) if b == p)
     assert sum(r[4] == "agree" for r in rows) > len(rows) // 2
     r = next(r for r in rows if r[4] == "agree" and int(r[5]))
-    assert "Both readers agree" in (tmp_path / "out" / "code" / f"{int(r[0], 16) >> 16:04X}" / f"{r[0]}.c").read_text()
+    assert "Both readers agree" in (tmp_path / "out" / r[8]).read_text()
+    names = (tmp_path / "out" / "names.tsv").read_text().splitlines()
+    assert names[0].startswith("address\tname\tsure") and all(x.split("\t")[2] in ("sure", "class", "guess", "yours") for x in names[1:])
     assert cli.execute(["save", str(tmp_path / "out")])[0] != 0
 
 

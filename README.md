@@ -381,7 +381,7 @@ Run it all yourself: [`benchmarks/`](benchmarks).
 | `callers ADDR`, `callees ADDR` | calls in and out |
 | `path A B` | shortest call path (`--indirect` follows callbacks); in JavaScript also across messages |
 | `map [TEXT]` | JavaScript: start, windows, messages, pages, addresses. WebAssembly: imports and exports |
-| `save DIR` | the whole program as a new folder: C for every function, every call, every string. JavaScript: the original files, split and tidied |
+| `save DIR` | the whole program as a folder made for reading: a folder per class, a file per function, names marked sure or guess, every call, every string. JavaScript: the original files, split and tidied |
 | `at ADDR` | what is this address? |
 | `functions TEXT`, `strings TEXT`, `imports TEXT` | search names, text, imported functions |
 | `find "48 8B ?? 05"` | search for bytes |
@@ -429,7 +429,7 @@ No tool does everything. Here is exactly where this one stops.
 - Virtual calls, reflection and calls made through memory can't all be followed. They are counted or named as a limit, not guessed.
 - Two readers agreeing is strong evidence, not proof. They read the same bytes.
 - Emulation uses one engine and stops at instructions it can't model.
-- Wii and GameCube: you bring the files from your own disc (Dolphin extracts them). Disc images are refused, because opening one means decrypting it. The second engine has no C for maths on decimal numbers on this processor, so those lines stay as assembly inside the C. Its emulator is Unicorn, an optional extra, and it stops at the console's paired-number instructions.
+- Wii and GameCube: you bring the files from your own disc (Dolphin extracts them). Disc images are refused, because opening one means decrypting it. The second engine has no C for maths on decimal numbers on this processor, so RE-COMPadre writes those lines itself, with the processor's registers in them. Its emulator is Unicorn, an optional extra, and it stops at the console's paired-number instructions.
 - This is version 0.4. Expect rough edges, and please [report them](https://github.com/gogosoto/RE-COMPadre/issues).
 
 ## Use it legally

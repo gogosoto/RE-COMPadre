@@ -509,6 +509,24 @@
         "screens": [],
         "steps": {},
         "date": "2026-12-24"
+      },
+      {
+        "id": "readable-save",
+        "title": "save writes code made for reading: names from class tables and messages, a folder per class, plain C, decimal maths as C; the second base register",
+        "size": "small",
+        "weight": "T1",
+        "spec": "",
+        "branch": "main",
+        "pr": "",
+        "tracker": "",
+        "tests": {
+          "unit": "pass (217 tests)",
+          "smoke": "pass",
+          "e2e": "not set up"
+        },
+        "screens": [],
+        "steps": {},
+        "date": "2026-12-24"
       }
     ]
   },
@@ -569,7 +587,7 @@
     "last": {
       "date": "2026-12-24",
       "method": 1,
-      "scope": "gaps-part1-captures",
+      "scope": "readable-save",
       "result": "passed",
       "verifier": "none needed",
       "tools": []

@@ -162,8 +162,14 @@ def test_save_writes_the_whole_game(game, s, sym, tmp_path):
     rows = [x.split("\t") for x in (out / "functions.tsv").read_text().splitlines()[1:]]
     assert {int(r[0], 16) for r in rows} >= {sym[n] for n in FUNCS}
     assert all(r[4] in ("agree", "differ", "partial", "missing") for r in rows)
-    code = (out / "code" / f"{sym['calls_leaf'] >> 16:04X}" / f"{sym['calls_leaf']:X}.c").read_text()
-    assert f"{sym['leaf_add']:X}" in code and "Both readers agree" in code
+    file = {int(r[0], 16): out / r[8] for r in rows}
+    code = file[sym["calls_leaf"]].read_text()
+    assert f"sub_{sym['leaf_add']:X}(" in code and "Both readers agree" in code
+    assert f"// Called by: sub_{sym['calls_calls_leaf']:X}" in code and f"g_{sym['g_counter']:X}" in code       # the counter it adds to, as a named place
+    assert '"wii-known-string"' in file[sym["text_user"]].read_text()                                          # a text is shown as the text
+    scale = file[sym["scale"]].read_text()
+    assert "f1 = f1 * f0;" in scale and "1.5 in the file" in scale and "\n    asm {" not in scale                           # decimal maths as C, with the constant read from the file
+    assert "INDEX.md" in (out / "README.txt").read_text() and f"sub_{sym['leaf_add']:X}" not in (out / "INDEX.md").read_text()
     assert f"{sym['leaf_add']:X}\tcall" in (out / "calls.tsv").read_text()
     assert "wii-known-string" in (out / "strings.tsv").read_text()
     assert "already has something in it" in ask("save", out)
@@ -236,6 +242,22 @@ def test_data_reached_through_a_base_register(tmp_path):
         os.chdir(old)
 
 
+def test_the_second_base_register_when_other_code_borrows_it(tmp_path):
+    """r2 holds the constants. It points past the end of the data, and other code puts its own value in it for a while"""
+    old = os.getcwd()
+    try:
+        s = opened(tmp_path, hand([0x3C408001, 0x6042D000,          # lis r2, 0x8001; ori r2, r2, 0xD000
+                                   0x3DA08000, 0x61AD5080,          # lis r13, 0x8000; ori r13, r13, 0x5080
+                                   0x48000009, 0x4E800020,          # bl next; blr
+                                   0xC0228010, 0x4E800020,          # lfs f1, -0x7FF0(r2); blr
+                                   0, 0, 0, 0, 0, 0, 0, 0,
+                                   0x3C408000, 0x60425000,          # far away: r2 borrowed
+                                   0x4E800020], bytes(0x100), data_at=0x80015000))
+        assert [x[1] for x in s.ix.to(0x80015010) if x[2] == READ] == [0x80004018]
+    finally:
+        os.chdir(old)
+
+
 def test_a_jump_table_keeps_its_cases_in_one_function(tmp_path):
     """a switch: the cases are reached only through a table of addresses, and must not become functions of their own"""
     cases = [0x80004020, 0x80004028, 0x80004030, 0x80004038]
@@ -300,7 +322,8 @@ def test_a_jump_to_another_function_ends_the_function(tmp_path):
             f = s.fn(0x80004000 + hi - 4)
             assert f and (f[0], f[1]) == (0x80004000 + lo, 0x80004000 + hi), f"{lo:X}: {f[0]:X}-{f[1]:X}"
         ask("save", tmp_path / "out")                                              # the saved C warns where a function leaves by a jump
-        assert "leaves by jumping to 80004068" in (tmp_path / "out" / "code" / "8000" / "80004010.c").read_text()
-        assert "leaves by jumping" not in (tmp_path / "out" / "code" / "8000" / "80004030.c").read_text()
+        a = (tmp_path / "out" / "code" / "unnamed" / "8000" / "sub_80004010.c").read_text()
+        assert "It leaves by jumping to sub_80004068" in a and "return sub_80004068(...);" in a and "= 9" not in a      # C's own code is not shown inside A
+        assert "leaves by jumping" not in (tmp_path / "out" / "code" / "unnamed" / "8000" / "sub_80004030.c").read_text()
     finally:
         os.chdir(old)

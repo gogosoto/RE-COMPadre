@@ -179,9 +179,25 @@ The types are `hex`, `u8`, `u16`, `u32`, `u64`, `f32`, `f64`, `ptr` and `guid`.
 recompadre save out         # a new folder with every function as C, every call and every string
 ```
 
-`save` writes one `.c` file per function into `out/code/`, sorted into folders by address. Each file starts with what was checked: `Both readers agree on every call`, or `CHECK` and the call the C does not show. Three lists sit beside the code: `functions.tsv`, `calls.tsv` and `strings.tsv`. Open `README.txt` in the folder first: it has the counts.
+`save` writes one `.c` file per function, made to be read by a person:
 
-The folder must be new or empty. The C is a reading aid: it has no real names and no types. It is still the program's code, so it belongs to whoever owns the program.
+- **A folder per class, a file per function.** `out/code/CDetective/getActionTokenCount.c`. Functions without a name go to `out/code/unnamed/`. `INDEX.md` lists every folder and every named function.
+- **Names, with how sure each one is.** `names.tsv` has every name and one of four marks:
+
+  | Mark | Where the name comes from |
+  | --- | --- |
+  | `sure` | The program says it: a symbol, or an error message that starts with the function's own name. |
+  | `class` | A class table in the program names the class. The function's own name is not known, so it is called `Class::virtual5`: entry 5 of that table. |
+  | `guess` | Ours: the only function that uses a text (`about_TEXT`), a function only one other calls (`NAME_helper1`), or a function that sits between two functions of one class. |
+  | `yours` | You saved it with `name`. |
+
+- **A header in plain words** on every file: its name and how sure it is, who calls it, what it calls, the text it uses, and whether both readers agree on its calls.
+- **Plainer C.** `x->field_10` is the number kept 0x10 bytes into `x`. `g_80754188` is a number at a fixed address. `x->virtual5(...)` calls entry 5 of `x`'s class table. `arg1`, `arg2` are what the function is given. A text is written out where the code points at it.
+- **No foreign code.** When a function ends by jumping into another one, the second engine reads on into that one. `save` cuts that part and says so.
+
+Three lists sit beside the code: `functions.tsv`, `calls.tsv` and `strings.tsv`. Open `README.txt` in the folder first: it has the counts.
+
+A name is only a word. No claim is ever checked with one, and a guess stays marked as a guess. The folder must be new or empty. The C is a reading aid: the field and variable names are ours and there are no real types. It is still the program's code, so it belongs to whoever owns the program.
 
 ### Try a function
 
@@ -596,9 +612,9 @@ What is different on a console:
 
 - **Addresses are the console's own**, such as `80004000`. They are the ones Dolphin and other tools show.
 - **Function starts come from our reader.** The second engine finds only the functions that calls lead to from the start of the game, and games reach most of their code through tables. So it is told where the others start. What each function calls and touches it still reads by itself, and that is what gets compared. `status` shows how many it found alone.
-- **Data is found through base registers.** A console game reaches most of its small data as "register 13 plus a number". The reader works out what the game puts in registers 13 and 2 at its start. `status` shows them. If it cannot find them, it says so, and that data is not listed.
+- **Data is found through base registers.** A console game reaches most of its small data as "register 13 plus a number". The reader works out what the game puts in registers 13 and 2 at its start. `status` shows them. If it cannot find them, it says so, and that data is not listed. Register 2 leads to the game's constants, so a constant read through it is shown as its number.
 - **`reads`, `writes` and `callers` claims need both readers.** A claim is `TRUE` only when the second engine sees the same address used at the same places. If only our reader sees it, the answer is `CANNOT CHECK`.
 - **Modules get addresses of our choosing.** The console decides where a `.rel` module goes while the game runs. We put them after the main file, in the order of their numbers. Addresses inside a module can differ from what you see in Dolphin; `status` lists where each one went.
-- **Maths on decimal numbers stays as assembly.** The second engine has no C for it on this processor. `dec` and `save` put the real instruction in its place as `asm { ... }`, so nothing is hidden.
+- **Maths on decimal numbers is written by RE-COMPadre.** The second engine has no C for it on this processor. `dec` and `save` write each such instruction as a line of C in its place, such as `f1 = f1 * f0;`. In those lines `f0` to `f31` and `r0` to `r31` are the processor's own registers, not the C's variables. Anything else the engine cannot turn into C stands in its place as `asm { ... }`, so nothing is hidden.
 - **`run` and `same` use Unicorn** (`pip install unicorn`), a different emulator from the one for PC programs. Arguments are whole numbers and buffers. 64-bit values are not compared. It stops with `DID NOT FINISH` at instructions it cannot model, such as the console's paired-number maths.
 - Watching a game while it runs is not part of this.
