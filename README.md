@@ -343,11 +343,16 @@ All of them are MIT licensed. REA ran with its default limits, and some of them 
 
 - **Later questions.** Once warm, both answer in a few hundredths of a second: REA in 0.01 to 0.02, us in 0.02 to 0.04. While an agent is connected, we quietly decompile the rest of the program ahead of its questions. That took 4 to 42 seconds on the programs we tried.
 
-**Where REA wins** (we print our losses too)
+**Not built yet** (we print what is missing too)
 
-- It can watch phones and other devices, record the files and network a program uses, and drive full debuggers. We can't yet.
-- It can record a web page's layout and accessibility tree, compare two recordings, and read traffic captures from other tools. We can't yet.
-- Ghidra works out more types and parameters during that long wait.
+REA can do these today and RE-COMPadre cannot. None of them is out of reach. They are being built now, in this order:
+
+1. Read traffic captures made by other tools.
+2. Record a web page's layout and accessibility tree, and compare two recordings.
+3. Record the files and the network connections a program uses.
+4. Drive a full debugger.
+5. Watch phones and other devices.
+6. Work out more types and parameters. Ghidra does more of this today, during its long wait.
 
 ### Finding every reference
 

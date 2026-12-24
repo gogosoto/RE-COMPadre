@@ -217,6 +217,41 @@
     },
     "queue": [
       {
+        "id": "live-join-survives",
+        "title": "Live watching: a program joined twice in a row died once in 12 test runs on Linux (it must never close)",
+        "size": "small",
+        "weight": "T1",
+        "spec": ""
+      },
+      {
+        "id": "gaps-captures-pages-files",
+        "title": "Close the gaps to REA, part 1: read traffic captures, record and compare page layout and accessibility, record the files and network a program uses",
+        "size": "large",
+        "weight": "T2",
+        "spec": ""
+      },
+      {
+        "id": "gap-debugger",
+        "title": "Close the gaps to REA, part 2: drive a full debugger",
+        "size": "large",
+        "weight": "T2",
+        "spec": ""
+      },
+      {
+        "id": "gap-devices",
+        "title": "Close the gaps to REA, part 3: watch phones and other devices",
+        "size": "large",
+        "weight": "T2",
+        "spec": ""
+      },
+      {
+        "id": "gap-types",
+        "title": "Close the gaps to REA, part 4: work out more types and parameters",
+        "size": "large",
+        "weight": "T2",
+        "spec": ""
+      },
+      {
         "id": "wii-referee-benchmark",
         "title": "Wii and GameCube: referee numbers in benchmarks/ (task T015 of specs/003)",
         "size": "small",
