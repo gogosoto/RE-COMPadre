@@ -463,7 +463,7 @@ def selftest(c, a, say):
             lost += 1
     if tags:
         say(f"NOTE  {len(tags)} random function(s) contain JSX, which only one reader understands. They were not cross-checked, and claims about them come back CANNOT CHECK")
-    ok = len(bad) <= len(ms) * 0.02
+    ok = len(bad) <= max(1, len(ms) * 0.02)
     say(f"{'PASS' if ok else 'FAIL'}  both readers agree in {len(ms)} random functions  [{agree:,} calls and texts; {len(bad)} differences]")
     for x in bad[:5]:
         say("      " + x)

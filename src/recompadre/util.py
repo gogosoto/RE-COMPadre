@@ -31,7 +31,7 @@ def roomy(f, *a, **k):
             out.append((True, f(*a, **k)))
         except BaseException as e:                               # handed on to the caller below
             out.append((False, e))
-    limit, size = sys.getrecursionlimit(), threading.stack_size(256 << 20)
+    limit, size = sys.getrecursionlimit(), threading.stack_size(200 << 20)            # Windows takes less than 256 MB
     try:
         sys.setrecursionlimit(max(limit, 9000))
         t = threading.Thread(target=run)

@@ -117,6 +117,12 @@ def test_the_readable_form_and_its_check(here):
         assert not jsread.check(jsread.tidy(s), s), (s, jsread.tidy(s), jsread.check(jsread.tidy(s), s))
 
 
+def test_the_second_reader_knows_a_call_when_it_sees_one():
+    for src, want in ((b"function a(e){return of(e)||b(e)}", 2), (b"let s=new class extends A{d(){r.x(s)}}(t,o)", 2), (b"for(const a of(b))c()", 1), (b"if(a){b()}(c)", 1), (b"(function(){})(1),!function(){}(2)", 2),
+                      (b"x={async*[Symbol.i](){y()},get a(){return z()}}", 2), (b"class A{} (b)", 0), (b"a/(b)/c(d)", 1), (b"if(a)/x(/.test(b)", 1), (b"f`a${g(1)}b`", 2)):
+        assert len(jsread.calls(jsread.scan(src))) == want, src
+
+
 def test_claims_need_both_readers_and_admit_what_is_open(here):
     ask("init", os.path.join(JS, "webpack4.js"), "--name", "b")
     assert ask("claim", "calls 0::addToCart -> 1::save").startswith("TRUE")

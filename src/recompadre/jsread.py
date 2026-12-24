@@ -88,6 +88,9 @@ def calls(ts):
         """does this } end a function that is a value, as in function(){...}(1)?"""
         o = opens.get(i)
         p = opens.get(o - 1) if o else None
+        if o and not p:                                          # new class extends A {...}(1)
+            c = next((c for c in range(o - 1, max(-1, o - 12), -1) if ts[c][2] in (b"class", b";", b"{", b"}")), 0)
+            return c > 0 and ts[c][2] == b"class" and ts[c - 1][2] not in (b";", b"}", b"{", b")")
         if not p:
             return False
         f = p - 1
@@ -103,7 +106,7 @@ def calls(ts):
             if p is None:
                 continue
             dot = i > 1 and ts[i - 2][2] in (b".", b"?.") and ts[i - 2][0] == "op"
-            name = p[0] == "name" and (dot or p[2].decode("latin1") not in NOCALL or p[2] == b"of" and i > 1 and ts[i - 2][0] != "name" and ts[i - 2][2] not in (b"]", b"}"))
+            name = p[0] == "name" and (dot or p[2].decode("latin1") not in NOCALL or p[2] == b"of" and i > 1 and ts[i - 2][2] not in (b"]", b"}") and (ts[i - 2][0] != "name" or ts[i - 2][2].decode("latin1") in NOCALL))
             if not (name or p[0] in ("endtemplate",) or p[0] == "op" and p[2] in (b")", b"]", b"}", b"?.")):
                 continue
             if k == "template":
