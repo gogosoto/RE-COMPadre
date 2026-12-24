@@ -165,7 +165,6 @@ def test_save_writes_the_whole_game(game, s, sym, tmp_path):
     code = (out / "code" / f"{sym['calls_leaf'] >> 16:04X}" / f"{sym['calls_leaf']:X}.c").read_text()
     assert f"{sym['leaf_add']:X}" in code and "Both readers agree" in code
     assert f"{sym['leaf_add']:X}\tcall" in (out / "calls.tsv").read_text()
-    assert f"leaves by jumping to {sym['leaf_add']:X}" in (out / "code" / f"{sym['tail'] >> 16:04X}" / f"{sym['tail']:X}.c").read_text()
     assert "wii-known-string" in (out / "strings.tsv").read_text()
     assert "already has something in it" in ask("save", out)
 
@@ -300,5 +299,8 @@ def test_a_jump_to_another_function_ends_the_function(tmp_path):
         for lo, hi in ((0x00, 0x08), (0x10, 0x28), (0x28, 0x30), (0x30, 0x48), (0x48, 0x68), (0x68, 0x70)):
             f = s.fn(0x80004000 + hi - 4)
             assert f and (f[0], f[1]) == (0x80004000 + lo, 0x80004000 + hi), f"{lo:X}: {f[0]:X}-{f[1]:X}"
+        ask("save", tmp_path / "out")                                              # the saved C warns where a function leaves by a jump
+        assert "leaves by jumping to 80004068" in (tmp_path / "out" / "code" / "8000" / "80004010.c").read_text()
+        assert "leaves by jumping" not in (tmp_path / "out" / "code" / "8000" / "80004030.c").read_text()
     finally:
         os.chdir(old)
