@@ -148,7 +148,7 @@ class Plain:
         d = os.path.join(self.work, "parts")
         os.makedirs(d, exist_ok=True)
         with zipfile.ZipFile(self.path) as z:
-            b = z.read(part)
+            b = jsfiles.unzip(z, part)
         h = hashlib.sha256(b).hexdigest()
         p = os.path.join(d, h)
         if not os.path.exists(p + ".ok"):
@@ -177,8 +177,7 @@ class Plain:
     def compare(self, i, lines):
         """what the two readers say about calls, field uses and strings: [differences], how many agree"""
         mine = {u.at: u for u in self.code.of.get(i, []) if u.kind in ("call", "read", "write", "string", "new")}
-        bad = same = 0
-        out = []
+        same, out = 0, []
         seen = set()
         for x in lines:
             at, mn = x.get("unit_offset", x.get("offset", x.get("il_offset"))), x["mnemonic"]
@@ -380,14 +379,11 @@ def _managed(c, a, say):
             say(f"  {_site(c, u)}" + (("  (handed over or kept, not called here)" if c.kind in ("js", "wasm") else "  (kept as a lambda or method reference)") if u.kind == "lambda" else f"  (by the message \"{clean(u.how)}\")" if u.kind == "message" else ""))
         if len(us) > a.limit:
             say(f"  ... {len(us) - a.limit} more; use --limit")
+        n, last = unsure(c, t), last_part(t)
         if c.kind == "wasm" and t in code.by_name and int(code.methods[code.by_name[t]].id) in code.table:
-            s = "?table " + code.sign(code.sigs[int(code.methods[code.by_name[t]].id)][0])
-            say(f"it is also in the call table: {len(code.to.get(s, []))} place(s) call something with the same inputs and result through it, and may reach it")
-        if c.kind == "js" and "::" in t:
-            last = re.split(r"::|[.#]", re.sub(r"@[\d:]+$", "", t))[-1]
-            n = [u for u in code.to.get("*." + last, []) if u.kind == "call"]
-            if n:
-                say(f"{len(n)} more call(s) to a method named {last} on something that cannot be identified; each may or may not be this one: xrefs *.{last}")
+            say(f"it is also in the call table: {len(n)} place(s) call something with the same inputs and result through it, and may reach it")
+        elif n:
+            say(f"{len(n)} more call(s) to a method named {last} on something that cannot be identified; each may or may not be this one: xrefs *.{last}")
         kids = [k for k, p in code.parent.items() if p == t.split("::")[0] and f"{k}::{t.split('::')[1]}" in code.by_name]
         if kids:
             say(f"also look at the versions in child classes: {', '.join(kids[:8])}")
@@ -428,7 +424,7 @@ def _managed(c, a, say):
         for u in dict.fromkeys((u.kind, u.target) for u in code.of.get(i, []) if u.kind in ("call", "write")):
             say(f"- `claim: {'calls' if u[0] == 'call' else 'writes'} {t} -> {u[1]}`")
         us = sorted({code.methods[u.method].name for u in code.to.get(t, []) if u.kind in CALLS(c)})
-        if len(us) <= 12:
+        if len(us) <= 12 and not unsure(c, t):
             say(f"- `claim: callers {t} = {' ; '.join(us) or 'none'}`")
         say("\nThey say what the code touches, not what it is for: that part is yours.")
     elif cmd == "selftest":
@@ -462,6 +458,20 @@ def CALLS(c):
     return ("call", "lambda", "new", "message") if c.kind == "js" else ("call", "lambda")
 
 
+def last_part(t):
+    return re.split(r"::|[.#]", re.sub(r"@[\d:]+$", "", t))[-1]
+
+
+def unsure(c, t):
+    """calls that may or may not go to t: nothing in the code says"""
+    code = c.code
+    if c.kind == "js" and "::" in t:
+        return [u for u in code.to.get("*." + last_part(t), []) if u.kind == "call"]
+    if c.kind == "wasm" and t in code.by_name and int(code.methods[code.by_name[t]].id) in code.table:
+        return code.to.get("?table " + code.sign(code.sigs[int(code.methods[code.by_name[t]].id)][0]), [])
+    return []
+
+
 def limit(c):
     if c.kind == "js":
         from . import jscmd
@@ -489,10 +499,10 @@ def claim(c, text):
                 d = differs(c, i)
                 return ("TRUE", "at " + ", ".join(spot(c, u) for u in code.of.get(i, []) if u.kind in ks and u.target == t) + "; both readers agree") if not d else ("CANNOT CHECK", "the two readers disagree about this method: " + d[0])
             has = [u.target for u in code.of.get(i, []) if u.kind in ks]
-            last = re.split(r"::|[.#]", re.sub(r"@[\d:]+$", "", t))[-1]
+            last = last_part(t)
             maybe = [u for u in code.of.get(i, []) if c.kind == "js" and u.kind in ks and (u.target[:1] == "?" or u.target in ("*." + last, "*[...]"))]
             if maybe:
-                return "CANNOT CHECK", f"nothing proves it, but the call at {spot(c, maybe[0])} goes to {maybe[0].target}, which cannot be identified from the code"
+                return "CANNOT CHECK", f"nothing proves it, but the {want} at {spot(c, maybe[0])} goes to {maybe[0].target}, which cannot be identified from the code"
             return "FALSE", f"it {kind} " + (", ".join(dict.fromkeys(has[:6])) if has else "nothing")
         if kind == "callers":
             a, eq, b = rest.partition(" = ")
@@ -501,7 +511,10 @@ def claim(c, text):
             t = c.one(a)
             want = set() if b.strip() == "none" else {c.one(x) for x in b.split(" ; ")}
             got = {code.methods[u.method].name for u in code.to.get(t, []) if u.kind in CALLS(c)}
-            if want == got:
+            maybe = unsure(c, t)
+            if got <= want <= got | {code.methods[u.method].name for u in maybe}:
+                if maybe:
+                    return "CANNOT CHECK", f"{len(got)} calling method(s) found, but {len(maybe)} more call(s) may or may not go to it, such as the one at {_site(c, maybe[0])}"
                 return "TRUE", f"{len(got)} calling method(s), {limit(c)}"
             return "FALSE", "; ".join(filter(None, ("missing: " + ", ".join(sorted(got - want)[:6]) if got - want else "", "not a caller: " + ", ".join(sorted(want - got)[:6]) if want - got else "")))
         if kind == "text":

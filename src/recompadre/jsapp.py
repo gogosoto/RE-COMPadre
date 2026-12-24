@@ -2,7 +2,7 @@
 import bisect
 import re
 
-from .js import FUNCS, literal, text
+from .jstree import FUNCS, literal, text
 from .util import clean
 
 SEND = {"ipcRenderer.send", "ipcRenderer.invoke", "ipcRenderer.sendSync", "ipcRenderer.postMessage"}

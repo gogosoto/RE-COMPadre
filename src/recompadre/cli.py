@@ -18,7 +18,7 @@ from . import __version__, claims, live, plain, versions, zword
 from .index import CALL, CALLSLOT, CODE_KINDS, KINDS, LEA, IMM, PTR, READ, REL, RW, TABLE, VIA, WRITE
 from .project import PROVIDED, Project
 from .session import Session
-from .util import Fail, atomic, short
+from .util import Fail, atomic, printable, short
 
 HELP = """
 start
@@ -409,8 +409,18 @@ def cmd_imports(c, a, say):
     say(f"{len(rows)} import(s)" + (f", showing {a.limit}" if len(rows) > a.limit else ""))
 
 
+def number(t):
+    try:
+        n = int(t, 0)
+    except ValueError:
+        n = 0
+    if n < 1:
+        raise Fail(f"{t} is not a length. Write a number such as 16 or 0x10")
+    return n
+
+
 def cmd_bytes(c, a, say):
-    r, n = c.addr(a.address), int(a.length, 0)
+    r, n = c.addr(a.address), number(a.length)
     b = c.img.read(r, n)
     say(f"{r:X}  (full {c.base + r:X})  {c.img.where(r)}" + (f"  {c.nm(r)}" if c.nm(r) else ""))
     if b is None:
@@ -961,6 +971,11 @@ def parser():
 
 def execute(argv):
     """(exit code, text)"""
+    code, text = _answer(argv)
+    return code, printable(text)
+
+
+def _answer(argv):
     a = parser().parse_args(argv)
     say = Out()
     try:
@@ -1033,10 +1048,7 @@ def execute(argv):
     if a.cmd not in ("status", "selftest", "name"):
         body = "\n".join(say.lines)
         eid = "E-" + hashlib.sha256("\0".join([c.cfg["sha256"], __version__, *argv, body]).encode()).hexdigest()[:8]
-        try:
-            again = c.project.evidence(eid)["at"]
-        except Fail:
-            again = None
+        again = c.project.asked(eid)
         if again:
             say(f"[{eid}] same question and same answer as {again}")
         else:

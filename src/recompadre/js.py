@@ -10,84 +10,14 @@ import json
 import os
 import re
 
-import tree_sitter_javascript
-from tree_sitter import Language, Parser
-
-from . import jsfiles
+from . import jsbundle, jsfiles, jsmaps
+from .jsbundle import RUNNER
+from .jstree import FUNCS, KIND, Bind, Cls, Fn, Mod, Scope, literal, parse, text, unescape
 from .managed import Code, Method, Use
-from .util import Fail, atomic, clean, roomy
+from .util import Fail, Lock, atomic, clean, roomy, units
+from .zword import mine
 
-LANG = Language(tree_sitter_javascript.language())
-KIND = [LANG.node_kind_for_id(i) for i in range(LANG.node_kind_count)]
-FUNCS = {"function_declaration", "function_expression", "arrow_function", "method_definition", "generator_function", "generator_function_declaration"}
-RUNNER = re.compile(rb"\[\w+\](?:\[0\])?(?:\.call)?\([^()]{0,60}\.exports\b")          # what every bundler's own loader does: table[id](module, module.exports, ...)
-ROUTE = re.compile(r"/[\w:*.~()?/\[\]$+-]*")
-PATHID = re.compile(r"[./@\w-]*[/.][\w./@+-]*")
 HOLD = 400                                                       # a value longer than this is not a name
-
-
-def parse(b):
-    return Parser(LANG).parse(b)
-
-
-class Scope:
-    __slots__ = ("up", "names", "home", "fn")
-
-    def __init__(self, up, home=None, fn=None):
-        self.up, self.names, self.home, self.fn = up, {}, home or self, up.fn if fn is None else fn
-
-
-class Bind:
-    __slots__ = ("kind", "init", "later", "writes", "val", "at")
-
-    def __init__(self, kind, init, at):
-        self.kind, self.init, self.later, self.writes, self.val, self.at = kind, init, None, 0, 0, at    # val: 0 not worked out yet, 1 being worked out
-
-
-class Fn:
-    __slots__ = ("node", "scope", "name", "up", "mod", "asset", "cls", "nat", "roles", "a", "z", "named")
-
-
-class Mod:
-    """one original file: an asset, or a part of a bundle"""
-    __slots__ = ("name", "asset", "a", "z", "how", "id", "props", "stars", "whole", "deps", "fn", "group", "cjs", "touched")
-
-    def __init__(self, name, asset, a, z, how, id=None, group=None):
-        self.name, self.asset, self.a, self.z, self.how, self.id, self.group = name, asset, a, z, how, id, group
-        self.props, self.stars, self.whole, self.deps, self.fn, self.cjs, self.touched = {}, [], None, None, None, False, set()
-
-
-class Cls:
-    __slots__ = ("name", "body", "ext", "scope", "methods", "statics", "asset", "mod")
-
-
-def text(n):
-    return n.text.decode("utf-8", "replace")
-
-
-def literal(n):
-    """the value of a plain string, or None"""
-    if n is None:
-        return None
-    if n.type == "string":
-        t = text(n)[1:-1]
-        return unescape(t) if "\\" in t else t
-    if n.type == "template_string" and not any(c.type == "template_substitution" for c in n.named_children):
-        return unescape(text(n)[1:-1])
-    if n.type == "number":
-        return text(n)
-    return None
-
-
-def unescape(t):
-    def one(m):
-        s = m[1]
-        if s[0] in "ux" and len(s) > 1:
-            v = int(re.sub(r"[ux{}]", "", s), 16)
-            return chr(v) if v < 0x110000 else "?"
-        return {"n": "\n", "t": "\t", "r": "\r", "b": "\b", "f": "\f", "v": "\v", "0": "\0", "\n": ""}.get(s, s)
-    t = re.sub(r"\\(u\{[0-9a-fA-F]+\}|u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|[\s\S])", one, t)
-    return t.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
 
 
 class Reader:
@@ -95,8 +25,8 @@ class Reader:
 
     def __init__(self, files):
         self.files, self.assets, self.fns, self.mods, self.classes = files, [], [], [], []
-        self.calls, self.idents, self.strings, self.assigns, self.props, self.tables, self.errors = [], [], [], [], {}, {}, 0
-        self.at_fn, self.at_cls, self.extra, self.group, self.byname, self.setprops = {}, {}, {}, {}, {}, set()
+        self.calls, self.idents, self.strings, self.assigns, self.tables, self.errors = [], [], [], [], {}, 0
+        self.at_fn, self.at_cls, self.extra, self.group, self.byname = {}, {}, {}, {}, {}
         self.maps, self.info = {}, {"start": [], "windows": [], "exposed": [], "channels": [], "native": [], "pages": [], "addresses": [], "unknown": []}
         for name, size, read in files.list:
             low = name.lower()
@@ -176,25 +106,27 @@ class Reader:
         elif t not in ("comment", "ERROR"):
             push(n)
 
-    def written(self, scope, n, value, push):
+    def written(self, scope, fi, n, value, push, right=None):
         """the left side of an assignment"""
         t = n.type
         if t == "identifier":
             self.assigns.append((None, scope, text(n), value))
         elif t in ("object_pattern", "array_pattern", "rest_pattern"):
             for c in n.named_children:
-                self.written(scope, c, None, push)
+                self.written(scope, fi, c, None, push)
         elif t == "pair_pattern":
-            self.written(scope, n.child_by_field_name("value"), None, push)
+            self.written(scope, fi, n.child_by_field_name("value"), None, push)
         elif t == "shorthand_property_identifier_pattern":
             self.assigns.append((None, scope, text(n), None))
         elif t in ("assignment_pattern", "object_assignment_pattern"):
-            self.written(scope, n.child_by_field_name("left"), None, push)
+            self.written(scope, fi, n.child_by_field_name("left"), None, push)
             push(n.child_by_field_name("right"))
         elif t == "parenthesized_expression":
             for c in n.named_children:
-                self.written(scope, c, value, push)
+                self.written(scope, fi, c, value, push, right)
         else:
+            if t in ("member_expression", "subscript_expression"):
+                self.assigns.append((n, scope, fi, right))
             push(n)
 
     def walk(self, ai, b, root, top, f0, m0):
@@ -234,7 +166,7 @@ class Reader:
                 else:
                     self.idents.append((inner, scope, None, mod))
                 ct = text(inner)[-60:] if inner.type != "call_expression" and inner.end_byte - inner.start_byte < 200 else ""
-                if self.bundle_call(ai, b, ct, ak, scope, fi, mod, add):
+                if jsbundle.call(self, ai, b, ct, ak, scope, fi, mod, add):
                     continue
                 ev = literal(ak[0]) if ak and ak[0].type in ("string", "template_string") else None
                 sets = len(ak) == 4 and ak[1].type == "string" and ak[2].type == ak[3].type == "arrow_function"         # Parcel: export(exports, "name", () => value, v => value = v)
@@ -258,9 +190,8 @@ class Reader:
                 left, right = n.child_by_field_name("left"), n.child_by_field_name("right")
                 if left is None or right is None:
                     continue
-                self.written(scope, left, ("node", right, scope), push)
+                self.written(scope, fi, left, ("node", right, scope), push, right)
                 if left.type in ("member_expression", "subscript_expression"):
-                    self.assigns.append((left, scope, fi, right))
                     push(right, ("name", left.child_by_field_name("property")))
                 else:
                     push(right, ("name", left if left.type == "identifier" else None))
@@ -268,10 +199,8 @@ class Reader:
             if k in ("augmented_assignment_expression", "update_expression"):
                 t = n.child_by_field_name("left" if k[0] == "a" else "argument")
                 if t is not None:
-                    self.written(scope, t, None, push)
-                    if t.type in ("member_expression", "subscript_expression"):
-                        self.assigns.append((t, scope, fi, None))
-                    elif t.type == "identifier":
+                    self.written(scope, fi, t, None, push)
+                    if t.type == "identifier":
                         self.assigns.append((None, scope, text(t), None))
                 if k[0] == "a":
                     push(n.child_by_field_name("right"))
@@ -291,7 +220,7 @@ class Reader:
                     if kd is not None:
                         self.pattern(s, "var" if text(kd) == "var" else "let", left, None, push)
                     else:
-                        self.written(scope, left, None, push)
+                        self.written(scope, fi, left, None, push)
                 for f in ("right", "body"):
                     c = n.child_by_field_name(f)
                     if c is not None:
@@ -305,7 +234,7 @@ class Reader:
                 add((n.child_by_field_name("body"), s, fi, mod, None))
                 continue
             if k == "object":
-                if self.bundle_table(ai, b, n, scope, fi, mod, hint, add):
+                if jsbundle.table(self, ai, b, n, scope, fi, mod, hint, add):
                     continue
                 for c in n.named_children:
                     if c.type == "pair":
@@ -319,7 +248,7 @@ class Reader:
                     else:
                         push(c)
                 continue
-            if k == "array" and self.bundle_table(ai, b, n, scope, fi, mod, hint, add):
+            if k == "array" and jsbundle.table(self, ai, b, n, scope, fi, mod, hint, add):
                 continue
             if k == "import_statement":
                 self.imports(n, scope, mod)
@@ -482,109 +411,6 @@ class Reader:
                 mod.props[text(c.named_children[0])] = ("from", mod, src, None)
         if src is not None and any(c.type == "*" for c in n.children):
             mod.stars.append(src)
-
-    # ------------------------------------------------------------------------ bundles
-    def module(self, ai, n, how, mid, scope, fi, roles, add, group, deps=None):
-        """a function that holds one original file"""
-        m = Mod(mid if PATHID.fullmatch(mid) and not mid.isdigit() else mid, ai, n.start_byte, n.end_byte, how, mid, group)
-        m.deps = deps
-        self.mods.append(m)
-        self.group.setdefault(group, {})[mid] = m
-        self.function(n, n.type, scope, fi, m, None, ai, self.assets[ai]["b"], add, roles, m)
-        return m
-
-    def bundle_call(self, ai, b, ct, ak, scope, fi, mod, add):
-        """modules that are handed to a loader one by one"""
-        def names(a):
-            return [literal(x) for x in a.named_children]
-        if not ak:
-            return False
-        if ct == "__d" and len(ak) >= 2 and ak[0].type in FUNCS and literal(ak[1]) is not None:                      # Metro (React Native)
-            deps = names(ak[2]) if len(ak) > 2 and ak[2].type == "array" else []
-            self.module(ai, ak[0], "Metro", literal(ak[1]), scope, fi, ["global", "require", "importDefault", "importAll", "module", "exports", "deps"], add, "metro", deps)
-            return True
-        parcel = self.assets[ai]["parcel"]
-        if parcel is not None and len(ak) == 2 and (ct.endswith(".register") or ct.encode() in parcel) and literal(ak[0]) is not None and ak[1].type in FUNCS:
-            self.module(ai, ak[1], "Parcel", literal(ak[0]), scope, fi, ["module", "exports"], add, "parcel")
-            return True
-        if ct == "define" and ak[-1].type in FUNCS and len(ak) > 1 and any(a.type == "array" for a in ak) and literal(ak[0]) is not None and ak[0].type == "string":   # AMD
-            deps = names(next(a for a in ak if a.type == "array"))
-            self.module(ai, ak[-1], "AMD", literal(ak[0]), scope, fi, [x if x in ("require", "exports", "module") else ("dep", x) for x in deps], add, "amd", deps)
-            return True
-        if ct.endswith(".push") or ct.endswith("push"):
-            a = ak[0]
-            if a.type == "array" and re.search(rb"TURBOPACK", b[max(0, a.start_byte - 300):a.start_byte]):               # Turbopack: [script, id, fn, id, fn...] or [script, {id: fn}]
-                kids, wait, any_ = a.named_children, [], False
-                if len(kids) > 2 and literal(kids[0]) is not None and literal(kids[1]) is not None and kids[2].type in FUNCS:
-                    kids = kids[1:]                              # the first text is the script's own name
-                for x in kids:
-                    if x.type in FUNCS and wait:
-                        self.module(ai, x, "Turbopack", wait[0], scope, fi, ["turbo", "module", "exports"], add, "turbo")
-                        for w in wait[1:]:
-                            self.group["turbo"][w] = self.mods[-1]
-                        wait, any_ = [], True
-                    elif x.type == "object":
-                        for p in x.named_children:
-                            if p.type == "pair" and p.child_by_field_name("value").type in FUNCS:
-                                key = p.child_by_field_name("key")
-                                self.module(ai, p.child_by_field_name("value"), "Turbopack", literal(key) or text(key), scope, fi, ["turbo", "module", "exports"], add, "turbo")
-                                any_ = True
-                    elif literal(x) is not None:
-                        wait.append(literal(x))
-                return any_
-        return False
-
-    def bundle_table(self, ai, b, n, scope, fi, mod, hint, add):
-        """{12: function(module, exports, require) {...}, ...} or the same as a list"""
-        rows, bare = [], n.type == "array"
-        for j, c in enumerate(n.named_children):
-            if c.type == "comment":
-                continue
-            if bare:
-                rows.append((str(len(rows)), c))
-            elif c.type == "pair":
-                key = c.child_by_field_name("key")
-                rows.append((literal(key) or text(key), c.child_by_field_name("value")))
-            elif c.type == "method_definition":
-                rows.append((literal(c.child_by_field_name("name")) or text(c.child_by_field_name("name")), c))
-            else:
-                return False
-            if len(rows) == 1 and (rows[0][1] is None or rows[0][1].type not in FUNCS and rows[0][1].type not in ("array", "parenthesized_expression")):
-                return False
-        if not rows:
-            return False
-        pre = b[max(0, n.start_byte - 400):n.start_byte]
-        # a list of [function, {name: id}]: Browserify, and Parcel 1
-        if not bare and all(v.type == "array" and v.named_child_count >= 2 and v.named_children[0].type in FUNCS and v.named_children[1].type == "object" for _, v in rows):
-            g = ("list", ai, n.start_byte)
-            for key, v in rows:
-                deps = {}
-                for p in v.named_children[1].named_children:
-                    if p.type == "pair":
-                        q = p.child_by_field_name("key")
-                        deps[literal(q) or text(q)] = literal(p.child_by_field_name("value"))
-                self.module(ai, v.named_children[0], "Browserify", key, scope, fi, ["require", "module", "exports"], add, g, deps)
-            return True
-        fs = [(k, v.named_children[0] if v.type == "parenthesized_expression" and v.named_child_count == 1 else v) for k, v in rows]
-        if any(v.type not in FUNCS and not (bare and v.type == "comment") for _, v in fs):
-            return False
-        # __commonJS({"path"(exports, module) {...}}) of esbuild and Bun, with readable names
-        if hint and hint[0] == "arg" and re.fullmatch(r"(__(commonJS|esm|commonJSMin|esmMin)\w*)", hint[1] or "") and len(fs) == 1:
-            how = ["exports", "module"] if "commonJS" in hint[1] else []
-            self.module(ai, fs[0][1], "esbuild", fs[0][0], scope, fi, how, add, ("es", ai))
-            self.tables[ai, n.start_byte] = self.mods[-1]
-            return True
-        name = hint[1] if hint and hint[0] == "name" and hint[1] is not None else None
-        loader = b"webpackJsonp" in pre or b"webpackChunk" in pre or re.search(rb"\.push\(\[\[[^\]]*\],\s*$", pre) or re.search(rb"exports\.modules\s*=\s*$", pre)
-        if not loader and name is not None:
-            loader = name.text in self.assets[ai]["tables"]
-        if not loader and hint and hint[0] == "arg" and fi is not None:                                                 # !function(modules) {...}([...]), webpack 4
-            loader = re.search(rb"\(\s*$", pre) and RUNNER.search(b[max(0, n.start_byte - 60000):n.start_byte])
-        if not loader:
-            return False
-        for key, v in fs:
-            self.module(ai, v, "webpack", key, scope, fi, ["module", "exports", "require"], add, "webpack")
-        return True
 
     # ------------------------------------------------------------------------ second pass: what does a name stand for?
     def find(self, scope, name):
@@ -1073,7 +899,7 @@ class Reader:
             o = self.fns[i] if t == "fn" else self.classes[i]
             if len(k) > len(o.name) or o.name.startswith("in_"):
                 o.name = k
-        for i, x in self.orig_names():
+        for i, x in jsmaps.names(self):
             self.fns[i].name = x
         full, used = [], {}
         for i, f in enumerate(self.fns):
@@ -1096,70 +922,12 @@ class Reader:
         r = self.line(ai, at)
         return f"{r[0]}:{r[1]}"
 
-    # ------------------------------------------------------------------------ source maps
-    def sourcemaps(self):
-        have = {n: (s, r) for n, s, r in self.files.list if n.lower().endswith(".map")}
-        for ai, a in enumerate(self.assets):
-            b, j = a["b"], None
-            m = jsfiles.map_address(b)
-            n = a["name"]
-            if m and m.startswith(b"data:"):
-                import base64
-                try:
-                    h, _, d = m.partition(b",")
-                    j = base64.b64decode(d, validate=True) if h.endswith(b"base64") else None
-                except ValueError:
-                    j = None
-            else:
-                rel = os.path.normpath(os.path.join(os.path.dirname(n), m.decode("utf-8", "replace"))).replace("\\", "/") if m else ""
-                hit = have.get(rel) or have.get(n + ".map")
-                j = hit[1]() if hit else None
-            if j:
-                try:
-                    self.maps[ai] = Map(j)
-                except (ValueError, TypeError, KeyError, IndexError, RecursionError):
-                    self.info["unknown"].append(f"the source map of {clean(n)} is damaged")
-
-    def orig_names(self):
-        """original files and names from source maps"""
-        names = []
-        for ai, sm in self.maps.items():
-            made = {}
-            for i, f in enumerate(self.fns):
-                if f.asset != ai or f.mod.fn == i and f.mod.how == "file":
-                    continue
-                lo, hi = self.unit(ai, f.a), self.unit(ai, f.z)
-                hit, end = sm.first(lo, hi), sm.at(*hi)
-                if hit is None or f.mod.how == "file" and end and end[0] != hit[0] and self.fns[f.up or 0].up is None and sm.first(self.unit(ai, max(f.a, f.z - 2)), hi) is None:
-                    continue                                     # it holds several original files
-                src = sm.sources[hit[0]]
-                q = sm.at(*self.unit(ai, f.nat), exact=True) if f.nat is not None else None
-                old = sm.named(sm.at(*lo, exact=True), f.node.type) or sm.named(q, "key")
-                if old:
-                    names.append((i, old))
-                elif q and q[3] is not None:
-                    names.append((i, sm.names[q[3]]))
-                if f.mod.how != "file":
-                    if f.mod.fn == i:
-                        f.mod.name = src
-                    continue
-                if src not in made:
-                    made[src] = next((m for m in self.mods if m.asset == ai and m.name == src), None) or Mod(src, ai, f.a, f.z, "source map")
-                    if made[src] not in self.mods:
-                        self.mods.append(made[src])
-                f.mod = made[src]
-            for (a, lo, hi), c in self.at_cls.items():
-                old = sm.named(sm.at(*self.unit(ai, lo), exact=True), "class") if a == ai else None
-                if old:
-                    self.classes[c].name = old
-        return names
-
     def unit(self, ai, at):
         """(line, column) counted from 0 in UTF-16 units, as source maps do"""
         ln, _ = self.line(ai, at)
         a = self.assets[ai]
         s = a["b"][a["lines"][ln - 1]:at]
-        return ln - 1, len(s) if s.isascii() else len(s.decode("utf-8", "replace").encode("utf-16-le")) // 2
+        return ln - 1, units(s)
 
     # ------------------------------------------------------------------------ the finished model
     def finish(self):
@@ -1200,8 +968,8 @@ class Reader:
             o = self.ev(left, scope)
             p = left.child_by_field_name("property") or left.child_by_field_name("index")
             k = (text(p) if p.type != "string" else literal(p)) if p is not None else None
-            if k and len(k) < 80:
-                uses.append([fi, left.start_byte, "write", o[1] if o and o[0] == "glob" else "*." + k if left.type[0] == "m" or p.type == "string" else "*[...]", "", None, None, None])
+            if k:
+                uses.append([fi, left.start_byte, "write", o[1] if o and o[0] == "glob" else "*." + k[:80] if left.type[0] == "m" or p.type == "string" else "*[...]", "", None, None, None])
         for n, fi in self.strings:
             v = literal(n) if n.type == "string" else "${}".join(unescape(text(c)) for c in n.named_children if c.type in ("string_fragment", "escape_sequence")) if n.type == "template_string" else None
             if n.type == "template_string":
@@ -1210,7 +978,7 @@ class Reader:
                 uses.append([fi, n.start_byte, "string", v[:HOLD], "", None, None, None])
         from . import jsapp
         jsapp.study(self, uses)
-        self.sourcemaps()
+        jsmaps.load(self)
         self.naming()
         for u in uses:
             t = u[3]
@@ -1259,89 +1027,6 @@ class Reader:
         if node.type in FUNCS:
             return "?function"
         return "?" + node.type
-
-
-class Map:
-    """a source map, version 3, flat or in sections"""
-    B64 = {c: i for i, c in enumerate(b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/")}
-
-    def __init__(self, data):
-        j = json.loads(data[4:] if data[:4] == b")]}'" else data)
-        self.sources, self.names, self.content, self.rows, self.split = [], [], [], {}, {}
-        if "sections" in j:
-            for s in j["sections"]:
-                self.part(s["map"], s["offset"]["line"], s["offset"]["column"])
-        else:
-            self.part(j, 0, 0)
-
-    @staticmethod
-    def tidy(s):
-        s = re.sub(r"^webpack(-internal)?://[^/]*/", "", s.split("?")[0].replace("\\", "/"))
-        s = re.sub(r"^(\w+://[^/]*)?/*", "", s)
-        return clean("/".join(p for p in s.split("/") if p not in ("", ".", "..")))[:200] or "source"
-
-    def part(self, j, l0, c0):
-        so, no = len(self.sources), len(self.names)
-        self.sources += [self.tidy(str(s)) for s in j["sources"]]
-        self.names += [str(n)[:120] for n in j.get("names", [])]
-        c = j.get("sourcesContent") or []
-        self.content += [c[i] if i < len(c) and isinstance(c[i], str) else None for i in range(len(j["sources"]))]
-        s = ln = cl = nm = 0
-        dec = self.B64
-        for g, line in enumerate(j["mappings"].encode().split(b";")):
-            if not line:
-                continue
-            col, row = 0, self.rows.setdefault(g + l0, ([], []))
-            for seg in line.split(b","):
-                v, x, sh = [], 0, 0
-                for ch in seg:
-                    d = dec[ch]
-                    x |= (d & 31) << sh
-                    if d & 32:
-                        sh += 5
-                    else:
-                        v.append(-(x >> 1) if x & 1 else x >> 1)
-                        x = sh = 0
-                if not v:
-                    continue
-                col += v[0]
-                if len(v) >= 4:
-                    s, ln, cl = s + v[1], ln + v[2], cl + v[3]
-                    if len(v) > 4:
-                        nm += v[4]
-                    row[0].append(col + (c0 if g == 0 else 0))
-                    row[1].append((s + so, ln, cl, nm + no if len(v) > 4 else None))
-
-    def first(self, lo, hi):
-        """the first mapped place between two places"""
-        for ln in range(lo[0], hi[0] + 1):
-            r = self.rows.get(ln)
-            i = bisect.bisect_left(r[0], lo[1]) if r and ln == lo[0] else 0
-            if r and i < len(r[0]) and (ln < hi[0] or r[0][i] < hi[1]) and r[1][i][0] < len(self.sources):
-                return r[1][i]
-        return None
-
-    def named(self, hit, kind):
-        """the name in the original text, where a function or class starts there"""
-        if hit is None or not self.content[hit[0]]:
-            return None
-        if hit[0] not in self.split:
-            self.split[hit[0]] = self.content[hit[0]].split("\n")
-        ls = self.split[hit[0]]
-        t = ls[hit[1]][hit[2]:] if hit[1] < len(ls) else ""
-        m = re.match(r"(?:(?:static|async|get|set)\s+)*\*?([#\w$]+)\s*[(<]" if kind == "method_definition" else r"(?:export\s+|default\s+|async\s+)*(?:function\s*\*?|class)\s+([\w$]+)", t) or kind == "key" and re.match(r"([\w$]+)", t)
-        return m[1] if m and m[1] not in ("extends", "constructor", "function", "class", "async", "export", "new", "return", "const", "let", "var", "this") else None
-
-    def at(self, line, col, exact=False):
-        """(source number, line, column, name number) for a place in the squashed file, or None"""
-        r = self.rows.get(line)
-        if not r:
-            return None
-        i = bisect.bisect_right(r[0], col) - 1
-        if i < 0 or exact and r[0][i] != col:
-            return None
-        h = r[1][i]
-        return h if h[0] < len(self.sources) and (h[3] is None or h[3] < len(self.names)) else None
 
 
 # ---------------------------------------------------------------------------- the model that the commands use
@@ -1404,7 +1089,7 @@ class Js(Code):
 def _tool():
     d = os.path.dirname(os.path.abspath(__file__))
     h = hashlib.sha256()
-    for f in ("js.py", "jsapp.py", "jsfiles.py"):
+    for f in ("js.py", "jsapp.py", "jsbundle.py", "jsfiles.py", "jsmaps.py", "jstree.py"):
         with open(os.path.join(d, f), "rb") as fh:
             h.update(fh.read())
     return h.hexdigest()[:12]
@@ -1413,14 +1098,17 @@ def _tool():
 @functools.lru_cache(maxsize=4)
 def load(path, sha):
     """read once; kept in the user's own folder, because a project from somebody else could bring made-up results"""
-    from .live import _mine
     files = jsfiles.Files(path)
-    p = _mine(f"js-{sha[:32]}-{_tool()}.json")
-    try:
-        with open(p, encoding="utf-8") as f:
-            return Js(files, json.load(f))
-    except (OSError, ValueError):
-        pass
+    p = os.path.join(mine("work"), f"js-{sha[:32]}-{_tool()}.json")
+    with Lock(p):                                                # the second to ask waits, and gets what the first worked out
+        try:
+            with open(p, encoding="utf-8") as f:
+                return Js(files, json.load(f))
+        except (OSError, ValueError):
+            return _read(files, p)
+
+
+def _read(files, p):
     tidy = gc.isenabled()
     gc.disable()                                                 # millions of small objects, all still in use: looking for garbage takes a third of the time
     try:

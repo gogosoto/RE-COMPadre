@@ -1,8 +1,11 @@
 """A recompadre project: which programs, pinned by fingerprint, plus notes, names, facts and evidence.
 
 recompadre.json   safe to commit: targets, fingerprints, note/source folders, facts, saved names
-.recompadre/      local cache: indexes, zword store, evidence log (ignored by git)
+.recompadre/      the evidence log (ignored by git)
+
+Everything worked out about a program is kept in the user's own folder, see zword.mine.
 """
+import hashlib
 import json
 import os
 import re
@@ -11,9 +14,11 @@ import time
 from .elf import open_image
 from .jsfiles import Files
 from .pe import sha256
-from .util import Fail, Lock, atomic
+from .util import Fail, Lock, atomic, clean
+from .zword import mine
 
 FILE = "recompadre.json"
+NAME = re.compile(r"[A-Za-z0-9_-]+")
 
 # Libraries a normal Windows PC already provides. `audit` lists everything else first. Override with "provided" in recompadre.json.
 PROVIDED = (r"^(api-ms-win-(crt|core|security|eventing)|ucrtbase|msvcp\d|msvcrt|vcruntime\d|concrt\d|kernel32|kernelbase|ntdll|user32|gdi32|"
@@ -58,15 +63,24 @@ class Project:
 
     def save(self, change):
         """apply change(cfg) to the newest file on disk, so two agents do not overwrite each other"""
-        os.makedirs(self.cache, exist_ok=True)
-        ig = os.path.join(self.cache, ".gitignore")
-        if not os.path.exists(ig):
-            atomic(ig, "*\n")
+        self._own()
         with Lock(os.path.join(self.cache, "project")):
             with open(self.file, encoding="utf-8") as f:
                 self.cfg = json.load(f)
             change(self.cfg)
             atomic(self.file, json.dumps(self.cfg, indent=2) + "\n")
+
+    def _own(self):
+        """the project's own folder for the log. A link in a project from somebody else must not lead what we write to another place"""
+        d = os.path.join(self.cache, "evidence")
+        for p in (self.cache, d):
+            if os.path.islink(p):
+                raise Fail(f"{p} leads out of the project. Nothing was written")
+        os.makedirs(d, exist_ok=True)
+        ig = os.path.join(self.cache, ".gitignore")
+        if not os.path.exists(ig):
+            atomic(ig, "*\n")
+        return d
 
     def add(self, path, name):
         from .plain import kind_of
@@ -74,7 +88,7 @@ class Project:
         if kind_of(path)[0] == "strict":
             open_image(path)              # refuses a damaged file early
         name = name or re.sub(r"[^A-Za-z0-9_-]", "-", os.path.splitext(os.path.basename(path))[0]) or "app"
-        if not re.fullmatch(r"[A-Za-z0-9_-]+", name):
+        if not NAME.fullmatch(name):
             raise Fail("a target name is letters, digits, - and _")
         if name in self.cfg["targets"]:
             raise Fail(f"target '{name}' already exists")
@@ -93,23 +107,21 @@ class Project:
     def target(self, name=None):
         name = name or self.cfg.get("default")
         t = self.cfg["targets"].get(name)
-        if not t:
-            raise Fail(f"no target '{name}'. Known: {', '.join(self.cfg['targets']) or 'none'}")
+        if not t or not NAME.fullmatch(name):
+            raise Fail(f"no target '{clean(str(name))}'. Known: {', '.join(map(clean, self.cfg['targets'])) or 'none'}")
         path = os.environ.get("RECOMPADRE_TARGET_" + name.upper().replace("-", "_")) or os.path.join(self.root, t["path"])
         if not os.path.exists(path):
             raise Fail(f"target '{name}' not found at {path}")
-        work = os.path.join(self.cache, t["sha256"][:16])
-        os.makedirs(work, exist_ok=True)
-        ig = os.path.join(self.cache, ".gitignore")
-        if not os.path.exists(ig):
-            atomic(ig, "*\n")
+        if not re.fullmatch(r"[0-9a-f]{64}", str(t["sha256"])):
+            raise Fail(f"target '{name}' has no valid SHA-256 in {FILE}")
+        work = mine(os.path.join("work", t["sha256"][:32]))
         self._verify(name, path, t["sha256"], work)
         return name, path, t, work
 
     def _verify(self, name, path, want, work):
         st = os.stat(path)
         key = f"{os.path.abspath(path)}|" + (Files.stamp_of(path) if os.path.isdir(path) else f"{st.st_size}|{st.st_mtime_ns}")
-        p = os.path.join(work, "verified.json")
+        p = os.path.join(work, f"verified-{hashlib.sha256(os.path.abspath(path).encode()).hexdigest()[:16]}.json")
         try:
             with open(p) as f:
                 if json.load(f)["key"] == key:
@@ -127,14 +139,27 @@ class Project:
 
     # ---------------------------------------------------------------- evidence
     def log(self, entry):
-        d = os.path.join(self.cache, "evidence")
-        os.makedirs(d, exist_ok=True)
-        with open(os.path.join(d, time.strftime("%Y-%m-%d") + f"-{os.getpid() % 16:x}.jsonl"), "a", encoding="utf-8") as f:
-            f.write(json.dumps(entry) + "\n")
+        d = self._own()
+        for name, line in ((time.strftime("%Y-%m-%d") + f"-{os.getpid() % 16:x}.jsonl", json.dumps(entry)), ("ids.txt", f"{entry['id']} {entry['at']}")):
+            p = os.path.join(d, name)
+            if os.path.islink(p):
+                raise Fail(f"{p} leads out of the project. Nothing was written")
+            with open(p, "a", encoding="utf-8") as f:
+                f.write(line + "\n")
+
+    def asked(self, eid):
+        """when this exact answer was given before, or None. The log itself grows too large to search every time"""
+        try:
+            with open(os.path.join(self.cache, "evidence", "ids.txt"), encoding="utf-8", errors="replace") as f:
+                t = f.read()
+        except OSError:
+            return None
+        m = re.search(rf"^{re.escape(eid)} ([\d: -]{{10,19}})$", t, re.M)
+        return m[1] if m else None
 
     def evidence(self, eid):
         d = os.path.join(self.cache, "evidence")
-        for fn in sorted(os.listdir(d), reverse=True) if os.path.isdir(d) else []:
+        for fn in sorted((x for x in os.listdir(d) if x.endswith(".jsonl")), reverse=True) if os.path.isdir(d) else []:
             with open(os.path.join(d, fn), encoding="utf-8") as f:
                 for line in f:
                     if eid in line:
@@ -155,7 +180,7 @@ class Notes:
     def __init__(self, project, img, work):
         self.roots = project.dirs("notes")
         self.root, self.img = project.root, img
-        self.cache = os.path.join(work, "notes.json")
+        self.cache = os.path.join(work, f"notes-{hashlib.sha256(project.root.encode()).hexdigest()[:16]}.json")
 
     def _files(self):
         for r in self.roots:

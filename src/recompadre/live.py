@@ -11,7 +11,7 @@ import time
 from .index import CODE_KINDS
 from .pe import sha256
 from .util import Fail, Lock, atomic, clean
-from .zword import home
+from .zword import mine
 
 OPEN = []                                                        # the watch an agent left open; it ends with the connection
 ASIDE = "Joining puts a little code into the program. Rarely, that crashes one, so save your work in it first."
@@ -27,10 +27,7 @@ def _frida():
 
 # ------------------------------------------------------------------------------ may agents do this here?
 def _mine(name):
-    """a file in the user's own folder. Never in the project: one that came from somebody else could bring a switch, records or links with it"""
-    d = os.path.join(os.path.dirname(home()), "live")
-    os.makedirs(d, mode=0o700, exist_ok=True)
-    return os.path.join(d, name)
+    return os.path.join(mine("live"), name)
 
 
 def _switches():

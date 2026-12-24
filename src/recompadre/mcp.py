@@ -3,6 +3,7 @@ import contextlib
 import io
 import json
 import re
+import signal
 import sys
 import threading
 
@@ -12,7 +13,7 @@ from .cli import execute
 from .plain import Plain, kind_of
 from .project import Project
 from .session import Session
-from .util import Fail
+from .util import Fail, printable
 from .zword import CHANGES
 
 S, I, B, L = {"type": "string"}, {"type": "integer"}, {"type": "boolean"}, {"type": "array", "items": {"type": "string"}}
@@ -112,7 +113,7 @@ def handle(m):
             code, text = 2, "ERROR: " + err.getvalue().strip()[-400:]
         except Exception as e:                                  # one bad call must not end the session
             code, text = 2, f"ERROR: {type(e).__name__}: {e}"
-        return {"content": [{"type": "text", "text": text}], "isError": code == 2}
+        return {"content": [{"type": "text", "text": printable(text)}], "isError": code == 2}
     return None
 
 
@@ -128,11 +129,23 @@ def warm_up(started):
             started.append(p)
 
 
+class Stop(BaseException):
+    """the system asked this program to end. Not an Exception: no command may take it for its own"""
+
+
+def _stop(*_):
+    raise Stop
+
+
 def serve(inp=None, out=None):
     started = []
+    with contextlib.suppress(ValueError):                       # only the main thread may listen for it
+        signal.signal(signal.SIGTERM, _stop)
     threading.Thread(target=warm_up, args=(started,), daemon=True).start()          # a big program must not delay the connection
     try:
         return answer(inp or sys.stdin, out or sys.stdout)
+    except Stop:
+        return 0
     finally:
         for w in live.OPEN:
             w.stop()

@@ -340,6 +340,24 @@
           "tests": true
         },
         "date": "2026-12-23"
+      },
+      {
+        "id": "audit-fixes",
+        "title": "The 19 fixes from the code audit",
+        "size": "small",
+        "weight": "T1",
+        "spec": "",
+        "branch": "main",
+        "pr": "",
+        "tracker": "",
+        "tests": {
+          "unit": "pass",
+          "smoke": "pass",
+          "e2e": "not set up"
+        },
+        "screens": [],
+        "steps": {},
+        "date": "2026-12-24"
       }
     ]
   },
@@ -400,7 +418,7 @@
     "last": {
       "date": "2026-12-24",
       "method": 1,
-      "scope": "javascript-final",
+      "scope": "audit-fixes",
       "result": "passed",
       "verifier": "none needed",
       "tools": []

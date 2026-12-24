@@ -41,7 +41,6 @@ IMPLICIT = {
     "pushfq": ("rsp",), "popfq": ("rsp",), "pcmpistri": ("rcx",), "pcmpestri": ("rcx",), "vpcmpistri": ("rcx",), "vpcmpestri": ("rcx",),
 }
 STRING = re.compile(r"^(movs|stos|cmps|scas|lods)[bwdq]$")
-WORD = re.compile(r"\w+")
 
 
 @functools.lru_cache(maxsize=1 << 18)

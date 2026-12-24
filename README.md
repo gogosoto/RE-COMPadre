@@ -364,7 +364,7 @@ Run it all yourself: [`benchmarks/`](benchmarks).
 | `config notes DIR`, `config source DIR` | where your notes and your own code are |
 | `config live on` or `off` | may AI agents watch programs from this project? |
 
-`asm`, `at`, `find`, `bytes`, `run`, `same`, `diff`, `port`, `name`, `audit` and `watch` work on native code by address or name. `at FILE:LINE:COLUMN` and `diff` also work on JavaScript. `recompadre.json` holds fingerprints and names, and is safe to commit. `.recompadre/` is a local cache.
+`asm`, `at`, `find`, `bytes`, `run`, `same`, `diff`, `port`, `name`, `audit` and `watch` work on native code by address or name. `at FILE:LINE:COLUMN` and `diff` also work on JavaScript. `recompadre.json` holds fingerprints and names, and is safe to commit. `.recompadre/` is the log of your answers, and git ignores it. What was worked out about a program is kept in your own user folder and never read from a project, so a project from somebody else cannot bring made-up proof.
 
 ## Why so strict?
 

@@ -19,6 +19,15 @@ FUSES = ("run as plain Node.js", "cookies are encrypted", "NODE_OPTIONS is obeye
          "code is loaded from the packed file only", "its own start snapshot for the system side", "extra rights for pages opened from files", "WebAssembly trap handlers")
 
 
+def unzip(z, n):
+    """one packed file. A few KB can unpack to many GB, so there is a limit"""
+    with z.open(n) as f:
+        b = f.read(BIG + 1)
+    if len(b) > BIG:
+        raise ValueError(f"{clean(n)} is larger than {BIG >> 20} MB")
+    return b
+
+
 class Files:
     """list: [(path, size, read)], in order; notes: what was left out and why"""
 

@@ -93,7 +93,7 @@ class Index:
         if total > 20_000_000:
             print(f"recompadre: building the raw index once ({total / 1e6:.0f} MB of code, about {total / 1.1e6:.0f} s)...",
                   file=sys.stderr, flush=True)
-        ents = img.unwind()
+        ents = [x for x in img.unwind() if 0 <= min(x) and max(x) <= img.size]        # a damaged file may name places outside itself
         pend = {b: e for b, e, _ in ents}
         md = decoder()
         md.skipdata = True

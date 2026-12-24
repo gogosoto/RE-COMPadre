@@ -5,7 +5,7 @@ from . import index as ix
 from .index import CALL, CALLSLOT, CODE_KINDS, IMM, JMP, JMPSLOT, LEA, PTR, READ, REL
 from .elf import open_image
 from .project import Notes
-from .util import Fail, short
+from .util import Fail, clean, short
 from .vector import Vectors
 from .zword import Zword
 
@@ -24,7 +24,7 @@ class Session:
         self.exports = self.img.exports()
         self.imports = self.img.imports()
         self.ix = ix.Index(self.img, self.work, self.exports)
-        self.saved = {int(k, 16): v["name"] for k, v in self.cfg.get("names", {}).items()}
+        self.saved = {int(k, 16): clean(str(v["name"])) for k, v in self.cfg.get("names", {}).items()}
         self.names = dict(self.saved)
         for r, n in self.exports.items():
             self.names.setdefault(r, short(n))

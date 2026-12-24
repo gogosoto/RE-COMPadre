@@ -57,9 +57,6 @@ class Image(Base):
         self._syms = self._rela = None
 
     # ---------------------------------------------------------------- symbols and relocations
-    def _strtab(self, va_or_off, is_off):
-        return va_or_off if is_off else self.off(va_or_off - self.base)
-
     def _tables(self):
         """[(symbols offset, count, strings offset)]"""
         t = []

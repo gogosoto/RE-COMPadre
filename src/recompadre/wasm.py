@@ -8,7 +8,8 @@ import struct
 from .managed import Code, Method, Use
 from .util import Fail, clean
 
-TYPES = {0x7F: "i32", 0x7E: "i64", 0x7D: "f32", 0x7C: "f64", 0x7B: "v128", 0x70: "funcref", 0x6F: "externref"}
+TYPES = {0x7F: "i32", 0x7E: "i64", 0x7D: "f32", 0x7C: "f64", 0x7B: "v128", 0x70: "funcref", 0x6F: "externref", 0x6E: "anyref", 0x6D: "eqref", 0x6C: "i31ref", 0x6B: "structref", 0x6A: "arrayref", 0x69: "exnref", 0x71: "nullref", 0x72: "nullexternref", 0x73: "nullfuncref", 0x74: "nullexnref"}
+GC = [1, 1, 2, 2, 2, 2, 1, 1, 2, 2, 2, 1, 1, 1, 1, 0, 1, 2, 2, 2, 1, 1, 1, 1, 4, 4, 0, 0, 0, 0, 0]          # how many numbers follow each instruction for objects and lists
 BIN = {}
 for _b, _t in ((0x46, "i32"), (0x51, "i64")):
     for _i, _o in enumerate(("==", "!=", "<", "<", ">", ">", "<=", "<=", ">=", ">=")):
@@ -102,18 +103,34 @@ class Wasm(Code):
     def _types(self, p, z):
         n, p = self.vec(p)
         for _ in range(n):
-            if self.d[p] != 0x60:
-                raise ValueError("a type this reader does not know")
-            r = []
-            p += 1
-            for _ in (0, 1):
+            if self.d[p] == 0x4E:                                # types that name each other
+                m, p = self.vec(p + 1)
+                for _ in range(m):
+                    p = self._type(p)
+            else:
+                p = self._type(p)
+
+    def _type(self, p):
+        if self.d[p] in (0x50, 0x4F):                            # built on another type
+            m, p = self.vec(p + 1)
+            for _ in range(m):
+                _, p = leb(self.d, p)
+        k, r = self.d[p], ([], [])
+        p += 1
+        if k in (0x5F, 0x5E):                                    # an object or a list: only its place in the numbering matters here
+            m, p = self.vec(p) if k == 0x5F else (1, p)
+            for _ in range(m):
+                p = self.val(p)[1] + 1
+        elif k == 0x60:
+            for t in r:
                 m, p = self.vec(p)
-                t = []
                 for _ in range(m):
                     v, p = self.val(p)
                     t.append(v)
-                r.append(t)
-            self.types.append(tuple(r))
+        else:
+            raise ValueError("a type this reader does not know")
+        self.types.append(r)
+        return p
 
     def limits(self, p):
         f = self.d[p]
@@ -324,8 +341,16 @@ class Wasm(Code):
                 k, arg, p = "const", struct.unpack_from("<d", d, p)[0], p + 8
             elif b == 0xD0:
                 k = "const"
-                _, p = self.val(p)
+                _, p = leb(d, p)
                 arg = "null"
+            elif b in (0xD5, 0xD6):
+                arg, p = leb(d, p)
+            elif b == 0xFB:
+                s, p = leb(d, p)
+                if s >= len(GC):
+                    raise ValueError("an instruction this reader does not know")
+                for _ in range(GC[s]):
+                    _, p = leb(d, p)
             elif b == 0xD2:
                 k = "ref.func"
                 arg, p = leb(d, p)
@@ -362,7 +387,7 @@ class Wasm(Code):
                 else:
                     _, p = leb(d, p)
                     _, p = leb(d, p)
-            elif not (b in (0x00, 0x01, 0x0A, 0x0F, 0x19, 0x1A, 0x1B, 0xD1) or 0x45 <= b <= 0xC4):
+            elif not (b in (0x00, 0x01, 0x0A, 0x0F, 0x19, 0x1A, 0x1B, 0xD1, 0xD3, 0xD4) or 0x45 <= b <= 0xC4):
                 raise ValueError(f"an instruction this reader does not know: {b:x}")
             yield a, b, k, arg, p
 
@@ -584,8 +609,21 @@ class Wasm(Code):
                     say(at, f"if ({c[0]}) {leave(at, arg)};")
             elif k == "br_table":
                 c = pop()
-                lab = [ctl[-1 - x][4] or "return" for x in arg]
-                say(at, f"switch ({c[0]}) goto [{', '.join(lab[:-1][:200])}] else {lab[-1]};")
+                if any(ctl[-1 - x][1] and ctl[-1 - x][0] != "loop" for x in arg):               # the jump carries values with it
+                    keep, to = list(st), {}
+                    for n, x in enumerate(arg):
+                        to.setdefault(x, []).append(str(n) if n < len(arg) - 1 else "anything else")
+                    say(at, f"switch ({c[0]}) {{")
+                    for x, ns in to.items():
+                        say(at, f"case {', '.join(ns)}:")
+                        ind += 1
+                        say(at, leave(at, x) + ";")
+                        ind -= 1
+                        st[:] = keep
+                    say(at, "}")
+                else:
+                    lab = [ctl[-1 - x][4] or "return" for x in arg]
+                    say(at, f"switch ({c[0]}) goto [{', '.join(lab[:-1][:200])}] else {lab[-1]};")
                 dead = True
             elif b == 0x0F:
                 say(at, "return" + (" " + ", ".join(x[0] for x in st[-len(res):]) if res else "") + ";")
@@ -620,7 +658,7 @@ def load(path):
     try:
         return Wasm(d)
     except (IndexError, ValueError, struct.error, AttributeError, KeyError) as e:
-        raise Fail(f"our second reader cannot read this file ({clean(str(e)) or type(e).__name__})")
+        raise Fail(f"our second reader cannot read this file ({clean(str(e)) or type(e).__name__}), so nothing would be checked. What zword alone can do with it is under: z")
 
 
 def compare(c, i):

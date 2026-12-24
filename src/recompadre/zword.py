@@ -33,6 +33,23 @@ def home():
     return os.path.join(base or os.path.expanduser("~"), "recompadre", f"zword-{VERSION}")
 
 
+def mine(kind):
+    """a folder of the user's own. What we worked out is never kept in the project: one that came from somebody else could bring made-up results"""
+    d = os.path.join(os.path.dirname(home()), kind)
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    return d
+
+
+def start(exe, a):
+    """(exit code, what zword said)"""
+    kw = {"creationflags": 0x08000000} if os.name == "nt" else {}               # no window of its own
+    try:
+        p = subprocess.run([exe, *a], stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, timeout=3600, **kw)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise Fail(f"zword did not run: {e}")
+    return p.returncode, p.stdout.decode("utf-8", "replace").strip() or p.stderr.decode("utf-8", "replace").strip()
+
+
 def find():
     p = os.environ.get("RECOMPADRE_ZWORD") or os.path.join(home(), EXE)
     if not os.path.isfile(p):
@@ -87,19 +104,11 @@ WANTS_PATH = {"inspect", "import", "resources", "ipsw-inventory", "dyld-cache", 
 
 def direct(cmd, args):
     """run any zword command on any file it can read: args[0] is the file. Nothing is checked by a second engine"""
-    store = os.path.join(os.path.dirname(home()), "files")
-    os.makedirs(store, exist_ok=True)
+    exe, store = find(), mine("files")
 
     def run(a):
-        try:
-            p = subprocess.run([find(), *a, "--store", store] if a[0] not in ("resources",) else [find(), *a], stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, timeout=3600)
-        except (OSError, subprocess.TimeoutExpired) as e:
-            raise Fail(f"zword did not run: {e}")
-        o = p.stdout.decode("utf-8", "replace").strip() or p.stderr.decode("utf-8", "replace").strip()
-        if "unexpected argument '--store'" in o:
-            p = subprocess.run([find(), *a], stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, timeout=3600)
-            o = p.stdout.decode("utf-8", "replace").strip() or p.stderr.decode("utf-8", "replace").strip()
-        return o
+        o = start(exe, a if a[0] == "resources" else [*a, "--store", store])[1]
+        return start(exe, a)[1] if "unexpected argument '--store'" in o else o
     if cmd not in WANTS_PATH:
         j = run(["import", args[0]])
         try:
@@ -150,15 +159,10 @@ class Zword:
         return j
 
     def _run(self, a):
-        kw = {"creationflags": 0x08000000} if os.name == "nt" else {}
-        try:
-            p = subprocess.run([self.exe, *a], stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, timeout=3600, **kw)
-        except (OSError, subprocess.TimeoutExpired) as e:
-            raise Fail(f"zword did not run: {e}")
-        o = p.stdout.decode("utf-8", "replace").strip() or p.stderr.decode("utf-8", "replace").strip()
+        code, o = start(self.exe, a)
         if not o:
-            raise Fail(f"zword returned nothing (exit {p.returncode})")
-        if not o.startswith("{") and p.returncode:
+            raise Fail(f"zword returned nothing (exit {code})")
+        if not o.startswith("{") and code:
             raise Fail("zword: " + clean(o)[:600])
         return o
 

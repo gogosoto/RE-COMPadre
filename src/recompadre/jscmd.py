@@ -6,9 +6,9 @@ import os
 import random
 import re
 
-from . import jsfiles, jsread
-from .js import Map
-from .util import Fail, clean, roomy
+from . import jsread
+from .jsmaps import Map, find
+from .util import Fail, clean, roomy, units
 
 JSX = "it contains JSX (HTML-like tags), which only one of the two readers understands"
 KNOWN = "worked out by following names in the code. `*.save` is a method called save on something that cannot be identified, `?x` a variable whose value is not known"
@@ -46,7 +46,7 @@ def around(c, ai, a, z):
 
 
 def compare(c, i):
-    """[differences between the two readers about calls and texts], how many agree"""
+    """[differences between the two readers about calls, texts and the fields that get a value], how many agree"""
     ai, a, z, s = span(c, i)
     us = around(c, ai, a, z)
     if jsread.has_jsx(s):
@@ -64,7 +64,10 @@ def compare(c, i):
         return "line {}, column {}".format(*c.code.where(i, a + x))
     out = [f"only our syntax reader sees a call at {at(x)}" for x in sorted(mine - theirs)[:4]] + [f"only our second reader sees a call at {at(x)}" for x in sorted(theirs - mine)[:4]]
     out += [f"only one reader sees a text at {at(x)}" for x in sorted(texts - found)[:4]]
-    return out, len(mine & theirs) + len(texts & found)
+    given = {u.at - a for u in us if u.kind == "write"}
+    more, less = jsread.writes(ts, given)
+    out += [f"only our second reader sees a field being changed at {at(x)}" for x in sorted(more)[:4]] + [f"only our syntax reader sees a field being changed at {at(x)}" for x in sorted(less)[:4]]
+    return out, len(mine & theirs) + len(texts & found) + len(given) - len(less)
 
 
 def srcmap(c, ai):
@@ -74,15 +77,7 @@ def srcmap(c, ai):
     if not hasattr(code, "smaps"):
         code.smaps = {}
     if ai not in code.smaps:
-        n, m = code.j["assets"][ai], None
-        r = jsfiles.map_address(code.bytes(ai))
-        if r and r.startswith(b"data:"):
-            import base64
-            m = base64.b64decode(r.partition(b",")[2])
-        else:
-            p = os.path.normpath(os.path.join(os.path.dirname(n), r.decode("utf-8", "replace"))).replace("\\", "/") if r else ""
-            m = c.code.files.get(p) or c.code.files.get(n + ".map")
-        code.smaps[ai] = Map(m)
+        code.smaps[ai] = Map(find(code.j["assets"][ai], code.bytes(ai), code.files.get))
     return code.smaps[ai]
 
 
@@ -90,7 +85,7 @@ def unit(c, i, at):
     ai = c.code.methods[i].code[0]
     ln, _ = c.code.where(i, at)
     s = c.code.bytes(ai)[c.code._lines[ai][ln - 1]:at]
-    return ln - 1, len(s) if s.isascii() else len(s.decode("utf-8", "replace").encode("utf-16-le")) // 2
+    return ln - 1, units(s)
 
 
 def original(c, i):
@@ -138,7 +133,7 @@ def dec(c, a, say):
         for d in diff[:8]:
             say("WARNING: " + ("ONE READER: " if d == JSX else "READERS DISAGREE ") + d)
         if not diff:
-            say(f"both readers agree on all {same} calls and texts")
+            say(f"both readers agree on all {same} calls, texts and changed fields")
         mod = next((q for q in code.j["mods"] if q[5] == i), None)
         if mod and mod[4] not in ("file", "source map"):
             say(f"this is one original file from a {mod[4]} bundle; its parameters are the bundler's own (module, exports, and a loader)")
@@ -286,6 +281,9 @@ def save(c, a, say):
     d = os.path.abspath(a.dir)
     if os.path.lexists(d) and (os.path.islink(d) or not os.path.isdir(d) or os.listdir(d)):
         raise Fail(f"{a.dir} already has something in it. Give a new or empty folder")
+    top = os.path.realpath(c.path)
+    if os.path.isdir(top) and (os.path.realpath(d) + os.sep).startswith(top + os.sep):
+        raise Fail(f"{a.dir} is inside the app itself, which would change it. Give a folder outside {top}")
     code, used, dirs, n, plain, orig = c.code, set(), set(), 0, 0, 0
 
     def ups(q):
@@ -464,7 +462,7 @@ def selftest(c, a, say):
     if tags:
         say(f"NOTE  {len(tags)} random function(s) contain JSX, which only one reader understands. They were not cross-checked, and claims about them come back CANNOT CHECK")
     ok = len(bad) <= max(1, len(ms) * 0.02)
-    say(f"{'PASS' if ok else 'FAIL'}  both readers agree in {len(ms)} random functions  [{agree:,} calls and texts; {len(bad)} differences]")
+    say(f"{'PASS' if ok else 'FAIL'}  both readers agree in {len(ms)} random functions  [{agree:,} calls, texts and changed fields; {len(bad)} differences]")
     for x in bad[:5]:
         say("      " + x)
     say(f"{'PASS' if lost <= len(ms) * 0.05 else 'FAIL'}  the readable form keeps every name, call, text and write  [{len(ms) - lost} of {len(ms)}; the rest are shown as they are in the file]")

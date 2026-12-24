@@ -6,6 +6,7 @@ import struct
 import zipfile
 from collections import namedtuple
 
+from .jsfiles import unzip
 from .util import Fail, clean
 
 Method = namedtuple("Method", "id name code static traps", defaults=(False, ()))    # id: what `dec` accepts; code: (which file inside, class index, method index)
@@ -473,7 +474,7 @@ def net(d, part, c):
 def load(path, kind):
     """read a whole program. Parts that cannot be read are counted in .bad, never skipped silently"""
     c = Code()
-    hurt = (struct.error, IndexError, KeyError, ValueError, StopIteration, TypeError)
+    hurt = (struct.error, IndexError, KeyError, ValueError, StopIteration, TypeError, AttributeError)
     with open(path, "rb") as f:
         head = f.read(4)
         d = b"" if head == b"PK\3\4" else head + f.read()
@@ -482,7 +483,7 @@ def load(path, kind):
             for i, n in enumerate(z.namelist()):
                 if (re.fullmatch(r"classes\d*\.dex", n) if kind == "dex" else n.endswith(".class")):
                     try:
-                        b = z.read(n)
+                        b = unzip(z, n)
                         dex(b, n, c) if kind == "dex" else java(b, n, i, c)
                     except hurt + (zipfile.BadZipFile, NotImplementedError, RuntimeError):
                         c.bad += 1

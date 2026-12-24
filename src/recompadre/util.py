@@ -6,6 +6,13 @@ import sys
 import threading
 import time
 
+if os.name == "nt":
+    import msvcrt
+else:
+    import fcntl
+
+STEER = re.compile("[\0-\x08\x0b-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069\ufeff\U000e0000-\U000e007f]")
+
 
 class Fail(Exception):
     """An error the user should read. Printed as one line, exit code 2."""
@@ -22,6 +29,19 @@ def quoted(s, most=160):
     return "".join(c if c.isprintable() else f"\\u{ord(c):04x}" for c in t)
 
 
+def printable(t):
+    """an answer as it may be shown: nothing in it can steer a terminal, turn the order of the letters around or carry text nobody sees"""
+    return STEER.sub(lambda m: f"\\u{ord(m[0]):04x}", t.replace("\r\n", "\n"))
+
+
+def units(b):
+    """the length of UTF-8 text in UTF-16 units, as browsers and source maps count columns"""
+    return len(b) if b.isascii() else len(b.decode("utf-8", "replace").encode("utf-16-le")) // 2
+
+
+DEEP = {"lock": threading.Lock(), "users": 0, "limit": 0}
+
+
 def roomy(f, *a, **k):
     """run f with room for code that is nested very deep. Older Pythons keep calls on the thread's own stack, 1 MB on some systems, and would crash"""
     out = []
@@ -31,15 +51,25 @@ def roomy(f, *a, **k):
             out.append((True, f(*a, **k)))
         except BaseException as e:                               # handed on to the caller below
             out.append((False, e))
-    limit, size = sys.getrecursionlimit(), threading.stack_size(200 << 20)            # Windows takes less than 256 MB
+    with DEEP["lock"]:                                           # the limit is shared: it goes back when the last one is done
+        if not DEEP["users"]:
+            DEEP["limit"] = sys.getrecursionlimit()
+            sys.setrecursionlimit(max(DEEP["limit"], 9000))
+        DEEP["users"] += 1
     try:
-        sys.setrecursionlimit(max(limit, 9000))
-        t = threading.Thread(target=run)
-        t.start()
+        with DEEP["lock"]:
+            size = threading.stack_size(200 << 20)               # Windows takes less than 256 MB
+            try:
+                t = threading.Thread(target=run)
+                t.start()
+            finally:
+                threading.stack_size(size)
+        t.join()
     finally:
-        threading.stack_size(size)
-    t.join()
-    sys.setrecursionlimit(limit)
+        with DEEP["lock"]:
+            DEEP["users"] -= 1
+            if not DEEP["users"]:
+                sys.setrecursionlimit(DEEP["limit"])
     if out[0][0]:
         return out[0][1]
     raise out[0][1]
@@ -61,35 +91,39 @@ def atomic(path, data):
 
 
 class Lock:
-    """Cross-process lock, so two agents never build the same index at once."""
+    """Cross-process lock, so two agents never build the same index at once. The system itself opens it when its holder ends, however it ends"""
 
-    def __init__(self, path, wait=1800, stale=3600):
-        self.p, self.wait, self.stale = path + ".lock", wait, stale
+    def __init__(self, path, wait=1800):
+        self.p, self.wait = path + ".lock", wait
 
     def __enter__(self):
-        t = time.time()
+        t, told = time.time(), False
+        self.f = open(self.p, "a+b")
         while True:
             try:
-                fd = os.open(self.p, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-                os.write(fd, str(os.getpid()).encode())
-                os.close(fd)
+                if os.name == "nt":
+                    self.f.seek(0)
+                    msvcrt.locking(self.f.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    fcntl.flock(self.f, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 return self
-            except (FileExistsError, PermissionError):
-                try:
-                    if time.time() - os.stat(self.p).st_mtime > self.stale:
-                        os.replace(self.p, self.p + ".stale")
-                        continue
-                except OSError:
-                    pass
+            except (BlockingIOError, PermissionError):
                 if time.time() - t > self.wait:
+                    self.f.close()
                     raise Fail(f"another recompadre has held {self.p} for {self.wait // 60} minutes")
-                time.sleep(0.3)
+                if not told and time.time() - t > 2:
+                    told = True
+                    print("recompadre: waiting for another recompadre that is working on the same thing...", file=sys.stderr, flush=True)
+                time.sleep(0.1)
+            except OSError as e:
+                self.f.close()
+                raise Fail(f"this folder cannot be locked: {e}")
 
     def __exit__(self, *a):
-        try:
-            os.remove(self.p)
-        except OSError:
-            pass
+        if os.name == "nt":
+            self.f.seek(0)
+            msvcrt.locking(self.f.fileno(), msvcrt.LK_UNLCK, 1)
+        self.f.close()
 
 
 def short(n):

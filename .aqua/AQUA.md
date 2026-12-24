@@ -24,7 +24,7 @@ A change is done when every check passes. A check that is not run is named in
 every summary.
 
 - install: pass
-- unit: pass (166 tests)
+- unit: pass (191 tests)
 - smoke: pass
 - dev, build, lint, typecheck, e2e, audit: not run, not set up
 

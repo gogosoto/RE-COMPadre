@@ -1,11 +1,11 @@
 """Scores RE-COMPadre on squashed open-source code. Its source map is hidden from the tool and used only here, to find the original place of each call.
 The referee is TypeScript's compiler, which reads the originals (referee.js). See README.md in the folder above."""
 import json,sys,os,re,collections,time
-from recompadre import js,jsfiles
+from recompadre import js,jsfiles,jsmaps
 def score(bundle,truth,show=0):
     F=jsfiles.Files(bundle); F.list=[x for x in F.list if not x[0].endswith('.map')]
     b=open(bundle,'rb').read(); t0=time.time(); r=js.Reader(F); r.finish(); dt=time.time()-t0
-    m=js.Map.__new__(js.Map); real=js.Map.tidy; js.Map.tidy=staticmethod(lambda s:s); m=js.Map(open(bundle+'.map','rb').read()); js.Map.tidy=staticmethod(real)
+    m=jsmaps.Map.__new__(jsmaps.Map); real=jsmaps.Map.tidy; jsmaps.Map.tidy=staticmethod(lambda s:s); m=jsmaps.Map(open(bundle+'.map','rb').read()); jsmaps.Map.tidy=staticmethod(real)
     T=json.load(open(truth)); text={}; lines={}
     for f,t in T['files']:
         text[f]=t; lines[f]=[0]+[x.end() for x in re.finditer('\n',t)]

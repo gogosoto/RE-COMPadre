@@ -4,7 +4,7 @@ The second reader is a plain tokenizer. It knows nothing of the syntax tree that
 import re
 from collections import Counter
 
-from .js import FUNCS, parse, text
+from .jstree import FUNCS, parse, text
 from .util import clean
 
 WORDS = set("await break case catch class const continue debugger default delete do else export extends finally for function if import in instanceof let new of return static super switch this throw try typeof var void while with yield async get set".split())
@@ -127,13 +127,70 @@ def calls(ts):
     return out
 
 
+GIVES = {b"=", b"+=", b"-=", b"*=", b"/=", b"%=", b"**=", b"<<=", b">>=", b">>>=", b"&=", b"|=", b"^=", b"&&=", b"||=", b"??="}
+DOTS = (b".", b"?.")
+
+
+def writes(ts, starts):
+    """where fields get a value, worked out from tokens alone: (places not in starts, places in starts where nothing is given)"""
+    at, st, opens = {}, [], {}
+    for i, (k, a, t) in enumerate(ts):
+        at.setdefault(a, i)
+        if k == "op" and t in (b"(", b"[", b"{") or k == "template":
+            st.append(i)
+        elif st and (k == "op" and t in (b")", b"]", b"}") or k == "endtemplate"):
+            opens[i] = st.pop()
+    shut = {o: i for i, o in opens.items()}
+
+    def value(i):
+        """can the token before i end a value? Then [ after it reaches into that value, and does not start a list"""
+        k, _, t = ts[i]
+        return (k in ("string", "endtemplate", "regex") or k == "name" and (t.decode("latin1") not in WORDS or t in (b"this", b"super") or i and ts[i - 1][2] in DOTS)
+                or t == b"]" or t == b"?." or t == b")" and not _head(ts, opens.get(i)))
+
+    def end(i):
+        """the last token of a chain such as this.a[b].c(d).e"""
+        while ts[i][2] == b"new" and i + 1 < len(ts):
+            i += 1
+        i = shut.get(i, i)
+        while i + 1 < len(ts):
+            t = ts[i + 1][2]
+            if ts[i + 1][0] == "op" and t in DOTS:
+                i = shut.get(i + 2, i + 2)
+            elif ts[i + 1][0] == "op" and t in (b"[", b"(") or ts[i + 1][0] == "template":
+                i = shut.get(i + 1, i + 1)
+            else:
+                break
+        return min(i, len(ts) - 1)
+
+    def field(i):
+        k, _, t = ts[i]
+        return k == "name" and i and ts[i - 1][2] in DOTS and ts[i - 1][0] == "op" or k == "op" and t == b"]" and opens.get(i, 0) > 0 and value(opens[i] - 1)
+    found = set()
+    for i, (k, a, t) in enumerate(ts):
+        if k != "op" or not i:
+            continue
+        if t in GIVES and field(i - 1):
+            found.add(i - 1)
+        elif t in (b"++", b"--"):
+            if i + 1 < len(ts) and not field(i - 1) and (ts[i + 1][0] == "name" and ts[i + 1][2].decode("latin1") not in NOCALL or ts[i + 1][2] == b"("):
+                e = end(i + 1)
+                if field(e):
+                    found.add(e)
+            elif field(i - 1):
+                found.add(i - 1)
+    mine = {end(at[a]): a for a in starts if a in at}
+    after = lambda i: ts[i + 1][2] if i + 1 < len(ts) else b""                      # noqa: E731
+    return ([ts[i][1] for i in found - mine.keys()],
+            [a for a in starts if a not in at] + [a for i, a in mine.items() if i not in found and after(i) not in (b",", b"}", b"]", b")", b"=", b"of", b"in")])
+
+
 def _head(ts, o):
     """is this the opening bracket of if (...), while (...), for (...)?"""
     return o and ts[o - 1][0] == "name" and ts[o - 1][2] in (b"if", b"while", b"for", b"with", b"switch", b"catch") and not (o > 1 and ts[o - 2][2] in (b".", b"?."))
 
 
 # ---------------------------------------------------------------------------- the readable form
-BLOCK = {"statement_block", "class_body", "switch_body"}
 TIGHT = {"member_expression", "subscript_expression", "template_string", "regex", "string", "computed_property_name"}
 
 
@@ -220,7 +277,7 @@ class Printer:
             b = n.child_by_field_name("body")
             for c in n.children:
                 if c != b:
-                    self.piece(c, c.type in ("lexical_declaration", "variable_declaration", "expression_statement"))
+                    self.piece(c)
             self.body(b)
             self.nl()
         elif t == "do_statement":
@@ -335,7 +392,7 @@ class Printer:
             else:
                 self.body(x[0] if x else a)
 
-    def piece(self, c, tail=False):
+    def piece(self, c):
         t = text(c) if not c.named_child_count else None
         if t in ("for", "while", "with"):
             self.put(t + " ", c)
@@ -343,8 +400,6 @@ class Printer:
             self.put((" " if t in ("of", "in") else "") + t + " ", c)
         elif t == ";" or t == ")":
             self.put(t)
-        elif tail:
-            self.E(c)
         else:
             self.E(c)
         if t is None and c.type in ("lexical_declaration", "variable_declaration", "expression_statement") or t == ";":
@@ -524,7 +579,6 @@ def tidy(src, notes=None, base=0, method=False, fold=None):
         n = root.named_children[0].named_children[0].named_children[0]
         while method and n.type != "method_definition":
             n = n.named_children[0]
-        p.top = n
         if fold:
             p.fold = lambda x: x.start_byte != n.start_byte and fold(x)
         p.E(n)

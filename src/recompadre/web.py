@@ -18,7 +18,7 @@ import time
 import urllib.parse
 import urllib.request
 
-from .util import Fail, clean, roomy
+from .util import Fail, clean, roomy, units
 
 SECRET = re.compile(r"(?i)(token|secret|passw|pwd|auth|session|sess|sig|key|code|jwt|otp|credential)")
 LIMIT = 256 << 20
@@ -255,7 +255,7 @@ class Names:
     def back(self, at):
         ln = bisect.bisect_right(self.lines, at) - 1
         s = self.b[self.lines[ln]:at]
-        return ln, len(s) if s.isascii() else len(s.decode("utf-8", "replace").encode("utf-16-le")) // 2
+        return ln, units(s)
 
     def at(self, at):
         best = None
@@ -557,12 +557,12 @@ class Watch:
         raise Refused("a step is one of: click SELECTOR, type SELECTOR TEXT, press KEY, wait SELECTOR or SECONDS, open ADDRESS, listeners SELECTOR. A selector is CSS, or text=Some words")
 
     def steps(self, ts):
-        for t in ts:
+        for i, t in enumerate(ts, 1):
             try:
                 self.done.append("ok      " + self.step(t))
             except Refused as e:
                 self.done.append(f"FAILED  {t}: {e}")
-                self.done += [f"not done: {x}" for x in ts[ts.index(t) + 1:]]
+                self.done += [f"not done: {x}" for x in ts[i:]]
                 break
 
     # ------------------------------------------------------------------------ telling
