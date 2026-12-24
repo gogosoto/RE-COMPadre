@@ -282,3 +282,22 @@ def test_same_finds_the_rewrite_that_differs(s, sym):
     code, t = cli.execute(["same", f"{sym['mix']:X}", f"{sym['mix_bad']:X}", "-a", "i32,i32"])
     assert code == 1 and "DIFFERENT" in t
     assert "not compared on console code" in ask("same", f"{sym['mix']:X}", f"{sym['mix']:X}", "-a", "i64,i32")
+
+
+def test_a_jump_to_another_function_ends_the_function(tmp_path):
+    """A function may leave through a plain jump to another function (a tail call). The functions after it must stay
+    functions of their own, while a loop entered at its test and an if/else with a shared ending stay in one piece."""
+    words = [0x48000011, 0x4E800020, 0, 0,                                     # 00 start: bl A; blr; padding
+             0x2C030000, 0x4182000C, 0x38600001, 0x4800004C, 0x38600002, 0x4E800020,   # 10 A: one arm jumps away to C, the other returns
+             0x38600003, 0x4E800020,                                           # 28 B: nothing calls it, it just comes next
+             0x4800000C, 0x38630001, 0x60000000, 0x2C030005, 0x4180FFF4, 0x4E800020,   # 30 D: a loop entered at its test
+             0x2C030000, 0x4182000C, 0x38600001, 0x4800000C, 0x38600002, 0x4E800020, 0x38630001, 0x4E800020,   # 48 E: both arms meet after a return
+             0x38600009, 0x4E800020]                                           # 68 C: only reached by A's jump
+    old = os.getcwd()
+    try:
+        s = opened(tmp_path, hand(words))
+        for lo, hi in ((0x00, 0x08), (0x10, 0x28), (0x28, 0x30), (0x30, 0x48), (0x48, 0x68), (0x68, 0x70)):
+            f = s.fn(0x80004000 + hi - 4)
+            assert f and (f[0], f[1]) == (0x80004000 + lo, 0x80004000 + hi), f"{lo:X}: {f[0]:X}-{f[1]:X}"
+    finally:
+        os.chdir(old)

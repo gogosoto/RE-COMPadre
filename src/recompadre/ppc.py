@@ -167,6 +167,17 @@ def _ends(x):
     return False
 
 
+def _back(w, base, lo, ti):
+    """does the code at ti soon branch back into [lo, ti)?"""
+    for k in range(ti, min(len(w), ti + 48)):
+        if not w[k]:
+            return False
+        t = _target(w[k], base + 4 * k)
+        if t and not t[1] and lo <= (t[0] - base) >> 2 < ti:
+            return True
+    return False
+
+
 def functions(img):
     names = {a for a in img.exports() if img.is_code(a)}
     ptrs = img.pointers()
@@ -196,7 +207,7 @@ def functions(img):
             if not w[i]:                                         # zero bytes between functions
                 i += 1
                 continue
-            start, far, table = i, i, False                      # far: the furthest place a branch inside the function leads to
+            start, far, table, jumps = i, i, False, []           # far: the furthest place a branch inside the function leads to
             while i < n:
                 x, a = w[i], base + 4 * i
                 if i != start and (a in starts or not x and far < i):
@@ -204,14 +215,23 @@ def functions(img):
                 t = _target(x, a)
                 if t and not t[1]:
                     ti = (t[0] - base) >> 2
-                    if start <= ti < n and base <= t[0] and (t[0] not in starts or t[0] == base + 4 * start) and (t[2] or ti - i < 0x2000):
-                        far = max(far, ti)
+                    if start <= ti < n and base <= t[0] and (t[0] not in starts or t[0] == base + 4 * start):
+                        if t[2] or ti <= i:
+                            far = max(far, ti)
+                        elif ti - i < 0x2000:
+                            jumps.append(ti)                     # a plain jump forward: into this function, or a jump to another one that never comes back
                 elif x >> 26 == 19 and (x >> 1) & 0x3FF == 528 and not x & 1:
                     table = True
                 i += 1
                 if _ends(x) and far < i:
                     if table and i < n and base + 4 * i in cases and base + 4 * i not in starts:
                         far = i                                  # a case of this function's jump table follows
+                        continue
+                    # The function seems to end here. A forward jump belongs to it only if it lands right here,
+                    # or if the code it lands on branches back to here (a loop entered at its test).
+                    inside = [ti for ti in jumps if ti == i or ti > i and _back(w, base, i, ti)]
+                    if inside:
+                        far = max(inside)
                         continue
                     break
             out.append((base + 4 * start, base + 4 * i, base + 4 * start))

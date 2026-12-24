@@ -421,6 +421,24 @@
         "traceGaps": [
           "T015 open: the referee numbers are not in benchmarks/ yet. The referee check itself runs as a test (tests/test_wii.py)."
         ]
+      },
+      {
+        "id": "split-tail-jumps",
+        "title": "Console code: a jump to another function ends the function",
+        "size": "small",
+        "weight": "T1",
+        "spec": "",
+        "branch": "main",
+        "pr": "",
+        "tracker": "",
+        "tests": {
+          "unit": "pass (208 tests)",
+          "smoke": "pass",
+          "e2e": "not set up"
+        },
+        "screens": [],
+        "steps": {},
+        "date": "2026-12-24"
       }
     ]
   },
@@ -481,7 +499,7 @@
     "last": {
       "date": "2026-12-24",
       "method": 1,
-      "scope": "wii-gamecube",
+      "scope": "split-tail-jumps",
       "result": "passed",
       "verifier": "none needed",
       "tools": [
