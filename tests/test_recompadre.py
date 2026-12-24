@@ -536,6 +536,18 @@ def test_same_does_not_guess_when_it_cannot_run(proj):
     assert code == 3 and "CANNOT SAY" in t
 
 
+def test_save_writes_every_function(s, tmp_path):
+    """the whole program as a folder: one C file per function, and a list that says how each came out"""
+    code, text = cli.execute(["save", str(tmp_path / "out")])
+    assert code == 0 and "saved to" in text, text
+    rows = [x.split("\t") for x in (tmp_path / "out" / "functions.tsv").read_text().splitlines()[1:]]
+    assert len(rows) == sum(1 for b, p in zip(s.ix.fstart, s.ix.fparent) if b == p)
+    assert sum(r[4] == "agree" for r in rows) > len(rows) // 2
+    r = next(r for r in rows if r[4] == "agree" and int(r[5]))
+    assert "Both readers agree" in (tmp_path / "out" / "code" / f"{int(r[0], 16) >> 16:04X}" / f"{r[0]}.c").read_text()
+    assert cli.execute(["save", str(tmp_path / "out")])[0] != 0
+
+
 def test_draft_writes_only_true_claims(s):
     from recompadre.versions import draft
     d = draft(s, s.addr("calls_leaf"))

@@ -286,6 +286,7 @@ Bring whatever you've got.
 | macOS, ARM and 32-bit programs | ✓ | ✓ | one reader |
 | JavaScript: apps, websites, extensions | ✓ | ✓ | ✓ |
 | WebAssembly | ✓ | ✓ | ✓ |
+| Wii and GameCube games (`main.dol` and `.rel` modules) | ✓ | ✓ | ✓ |
 | Compiled JavaScript (`.jsc`) | no | texts only | one reader |
 | Anything else zword reads | through `z` | through `z` | one reader |
 
@@ -375,7 +376,7 @@ Run it all yourself: [`benchmarks/`](benchmarks).
 | `callers ADDR`, `callees ADDR` | calls in and out |
 | `path A B` | shortest call path (`--indirect` follows callbacks); in JavaScript also across messages |
 | `map [TEXT]` | JavaScript: start, windows, messages, pages, addresses. WebAssembly: imports and exports |
-| `save DIR` | JavaScript: write the original files, split and tidied, to a new folder |
+| `save DIR` | the whole program as a new folder: C for every function, every call, every string. JavaScript: the original files, split and tidied |
 | `at ADDR` | what is this address? |
 | `functions TEXT`, `strings TEXT`, `imports TEXT` | search names, text, imported functions |
 | `find "48 8B ?? 05"` | search for bytes |
@@ -422,6 +423,7 @@ No tool does everything. Here is exactly where this one stops.
 - Virtual calls, reflection and calls made through memory can't all be followed. They are counted or named as a limit, not guessed.
 - Two readers agreeing is strong evidence, not proof. They read the same bytes.
 - Emulation uses one engine and stops at instructions it can't model.
+- Wii and GameCube: you bring the files from your own disc (Dolphin extracts them). Disc images are refused, because opening one means decrypting it. The second engine has no C for maths on decimal numbers on this processor, so those lines stay as assembly inside the C. Its emulator is Unicorn, an optional extra, and it stops at the console's paired-number instructions.
 - This is version 0.4. Expect rough edges, and please [report them](https://github.com/gogosoto/RE-COMPadre/issues).
 
 ## Use it legally
@@ -430,7 +432,7 @@ RE-COMPadre is for software you own or are allowed to examine: learning, securit
 
 ## Contributing
 
-Bug reports are gold, especially "both readers agreed and both were wrong". Nearly 200 tests run on every push, on Windows and Linux. To run them yourself:
+Bug reports are gold, especially "both readers agreed and both were wrong". More than 200 tests run on every push, on Windows and Linux. To run them yourself:
 
 ```bash
 pip install -e .[test]

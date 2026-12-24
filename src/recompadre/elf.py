@@ -257,12 +257,17 @@ def open_image(path):
     """the right reader for a file"""
     try:
         with open(path, "rb") as f:
-            m = f.read(4)
+            h = f.read(6)
+            m = h[:4]
+    except IsADirectoryError:
+        h = m = b""
     except OSError as e:
         raise Fail(f"cannot open {path}: {e}")
-    if m == b"\x7fELF":
+    if m == b"\x7fELF" and h[4:6] == b"\x02\x01":
         return Image(path)
     if m[:2] == b"MZ":
         return Base(path)
+    from . import ppc
+    return ppc.open_image(path)
     import os
     raise Fail(f"{os.path.basename(path)} is not a 64-bit Windows or Linux program, so it does not get the full treatment yet. Try zword alone: recompadre z inspect {path}")

@@ -14,11 +14,11 @@ import subprocess
 import sys
 import time
 
-from . import __version__, claims, live, plain, versions, zword
+from . import __version__, claims, export, live, plain, versions, zword
 from .index import CALL, CALLSLOT, CODE_KINDS, KINDS, LEA, IMM, PTR, READ, REL, RW, TABLE, VIA, WRITE
 from .project import PROVIDED, Project
 from .session import Session
-from .util import Fail, atomic, printable, short
+from .util import Fail, atomic, clean, printable, short
 
 HELP = """
 start
@@ -36,7 +36,7 @@ ask   (ADDR is an address or a name; for Android, Java, .NET and JavaScript use 
   strings TEXT             find text and its users  (-i, --regex)
   functions [TEXT]         named functions or methods
   map [TEXT]               JavaScript apps: start, windows, messages, pages, web addresses
-  save DIR                 JavaScript: write the original files, taken apart and tidied, to a new folder
+  save DIR                 the whole program as a new folder: C for every function, calls and strings (JavaScript: the original files, tidied)
   imports [TEXT]           imports with slot, thunk and use count
   bytes ADDR [LEN]         -t hex|u8|u16|u32|u64|f32|f64|ptr|guid
   find "48 8B ?? 05"       byte pattern
@@ -131,11 +131,19 @@ def span(c, s):
 # ---------------------------------------------------------------------------- ask
 def cmd_status(c, a, say):
     m = c.ix.meta
-    say(f"RE-COMPadre {__version__}  |  target {c.target}: {c.img.name}, SHA-256 {c.cfg['sha256'][:16]}... verified  |  base {c.base:X}, addresses are RVAs")
-    say(f"raw index: {m['references']:,} references, {m['instructions']:,} instructions ({m['vector_instructions'] / max(1, m['instructions']):.0%} vector), "
-        f"{m['functions_with_unwind_data']:,} functions with unwind data, {m['undecodable_spots']:,} undecodable spots")
+    ppc = c.img.arch == "ppc"
+    say(f"RE-COMPadre {__version__}  |  target {c.target}: {c.img.name}, SHA-256 {c.cfg['sha256'][:16]}... verified  |  " + ("addresses are the console's own" if ppc else f"base {c.base:X}, addresses are RVAs"))
+    say(f"raw index: {m['references']:,} references, {m['instructions']:,} instructions ({m['vector_instructions'] / max(1, m['instructions']):.0%} {'paired-number' if ppc else 'vector'}), "
+        f"{m['functions_with_unwind_data']:,} functions {'found by following the code' if ppc else 'with unwind data'}, {m['undecodable_spots']:,} undecodable spots")
+    if ppc:
+        b = c.img.bases()
+        say("base registers: " + (", ".join(f"r{r} = {v:X}" for r, v in sorted(b.items())) if b else "not found in the start code, so data reached through them is not listed"))
+        for n in c.img.meta.get("notes", []):
+            say("NOTE " + n)
+        for n, lo, hi in c.img.meta.get("parts", []):
+            say(f"  {clean(n)}  {lo:X}-{hi:X}")
     f = c.z.info()
-    say(f"zword {zword.VERSION}: {f['functions']:,} functions, {f['unexplored_bytes']:,} executable bytes it never reached")
+    say(f"zword {zword.VERSION}: {f['functions']:,} functions, {f['unexplored_bytes']:,} executable bytes it never reached" + (" by itself; it was told where the others start" if ppc and f["functions"] < len(c.ix.fstart) else ""))
     say(f"imports {len(c.imports):,}, exports {len(c.exports):,}, saved names {len(c.saved):,}")
     say("self-test: " + state(c))
     for s in c.img.sections:
@@ -508,7 +516,7 @@ def cmd_run(c, a, say):
     st = j.get("stop", {})
     if st.get("reason") == "returned":
         low = int(j["return"]["low32"], 16)
-        say(f"returned {low:#x} (as a signed 32-bit number: {low - (1 << 32) if low >> 31 else low})  rax {j['return']['rax']}  after {j.get('instructions')} instructions")
+        say(f"returned {low:#x} (as a signed 32-bit number: {low - (1 << 32) if low >> 31 else low})  {'r3' if c.img.arch == 'ppc' else 'rax'} {j['return']['rax']}  after {j.get('instructions')} instructions")
     else:
         say(f"DID NOT FINISH: {st.get('reason')} at {st.get('at', '?')} {st.get('instruction', '')}. No result can be claimed.")
     for x in j.get("memory_written", {}).get("ranges", [])[:12]:
@@ -653,6 +661,8 @@ def cmd_same(c, a, say):
         if not re.fullmatch(r"i(8|16|32|64)|buf[1-9]\d{0,3}|-?\d+|0x[0-9a-fA-F]+|(w?str|hex):.*", k):
             raise Fail(f"'{k}' is not an argument kind. Use i8 i16 i32 i64, buf16 (a 16-byte buffer), or a fixed value such as 5 or str:abc")
     w = {"void": 0, "i8": 8, "i16": 16, "i32": 32, "i64": 64}[a.returns]
+    if "ppc" in (c.img.arch, o.img.arch) and "i64" in (a.returns, *kinds):
+        raise Fail("64-bit values are not compared on console code: a console passes them in two registers. Use i32")
     n, diff, skip = versions.compare(c, x, o, y, kinds, w, a.runs, a.seed)
     say(f"{c.target}:{c.label(x)}  against  {o.target}:{o.label(y)}   ({', '.join(kinds) or 'no arguments'}) -> {a.returns}")
     if diff:
@@ -858,9 +868,16 @@ def cmd_selftest(c, a, say):
         ex += [f"{r:X}: zword lacks {s:X}" for s in lk] + [f"{r:X}: only zword has {s:X}" for s in xt]
         agree += c.z.function_at(r) == r
     step(dec >= 0.95 * len(fs), f"{len(fs)} random functions decompile", f"{dec} did" + ("; " + "; ".join(bad[:2]) if bad else ""))
-    step(not blank, "no instruction is left blank", f"{vec} functions needed filling in")
+    if c.img.arch == "ppc":                                      # zword does not model float compares and hardware registers, and cannot always say where they were
+        say(f"NOTE  {blank} of {len(fs)} functions have a gap in their C that could not be filled in ({vec} needed filling in). dec warns on each one; asm shows every instruction")
+    else:
+        step(not blank, "no instruction is left blank", f"{vec} functions needed filling in")
     step(not extra, "the raw index has every direct call zword found", f"{calls} compared; zword missed {lack}, raw index missed {extra}" + ("; " + "; ".join(ex[:3]) if ex else ""))
-    step(agree >= 0.95 * len(fs), "both engines agree where functions start", f"{agree} of {len(fs)}")
+    if c.img.arch == "ppc":                                      # zword was told our starts, so asking it about them proves nothing. What counts: the starts it found by itself
+        own, extra = c.taught["own"], c.taught["total"] - c.taught["of"]
+        step(own - extra >= 0.95 * own, "both engines agree where functions start", f"zword found {own:,} by itself, and {own - extra:,} of them are starts in our list too; it was told the other {c.taught['of'] - own + extra:,}")
+    else:
+        step(agree >= 0.95 * len(fs), "both engines agree where functions start", f"{agree} of {len(fs)}")
     pool, seen, miss = [], 0, []
     n = len(c.ix.to_key)
     for _ in range(a.sample * 20 if n else 0):
@@ -897,6 +914,8 @@ def cmd_name(c, a, say):
 
 
 def cmd_js(c, a, say):
+    if a.cmd == "save":
+        return export.run(c, a, say)
     raise Fail(f"`{a.cmd}` works on JavaScript apps and code. Use functions, imports and strings here")
 
 

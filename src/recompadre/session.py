@@ -1,11 +1,13 @@
 """One open program: both engines, names, notes, and the functions that compare them."""
+import json
+import os
 import re
 
 from . import index as ix
 from .index import CALL, CALLSLOT, CODE_KINDS, IMM, JMP, JMPSLOT, LEA, PTR, READ, REL
 from .elf import open_image
 from .project import Notes
-from .util import Fail, clean, short
+from .util import Fail, Lock, atomic, clean, short
 from .vector import Vectors
 from .zword import Zword
 
@@ -37,13 +39,40 @@ class Session:
                         self.thunks[t] = slot
                         self.names.setdefault(t, short(n))
         self._z = self._notes = None
-        self.md = ix.decoder()
+        self._ctext = {}
+        self.md = ix.decoder(self.img.arch)
 
     @property
     def z(self):
         if self._z is None:
-            self._z = Zword(self.img.path, self.cfg["sha256"], self.base, self.work)
+            self._z = Zword(getattr(self.img, "zpath", self.img.path), getattr(self.img, "zsha", self.cfg["sha256"]), self.base, self.work)
+            if self.img.arch == "ppc":
+                self._teach(self._z)
         return self._z
+
+    def _teach(self, z):
+        """zword finds console functions only by following calls from the start, and misses most. It is told where ours begin.
+        What each function calls and touches it still reads by itself, so those answers can be compared"""
+        done = os.path.join(self.work, f"starts-{z.sha[:16]}.json")
+        if not os.path.isfile(done):
+            self._tell(z, done)
+        with open(done) as f:
+            self.taught = json.load(f)
+
+    def _tell(self, z, done):
+        own = z.info()["functions"]
+        with Lock(done):
+            if os.path.isfile(done):
+                return
+            fs, n = list(self.ix.fstart), 0
+            for k in range(0, len(fs), 4096):
+                p = os.path.join(self.work, "starts.txt")
+                atomic(p, "".join(f"0x{a:x}\n" for a in fs[k:k + 4096]))
+                j = json.loads(z._run(["define-function", z.sha, "--from", p, "--by", "agent", "--author", "recompadre", "--budget-ms", "600000", "--store", z.store]))
+                n += j.get("defined", 0)
+            if n != len(fs):
+                raise Fail(f"zword took only {n:,} of our {len(fs):,} function starts")
+            atomic(done, json.dumps({"own": own, "of": len(fs), "total": json.loads(z.raw("sweep-prepare"))["candidate_count"]}))
 
     @property
     def notes(self):
@@ -116,6 +145,20 @@ class Session:
     # ------------------------------------------------------------ instructions
     def deco(self, a, size, mn, ops):
         note = []
+        if self.img.arch == "ppc":
+            m = re.search(r"0x[0-9a-f]+$", ops) if mn[0] == "b" else None
+            if m:
+                t = int(m[0], 16)
+                ops = ops[:m.start()] + f"{t:X}"
+                if self.nm(t):
+                    note.append(self.nm(t))
+            if mn[0] == "b" and mn.rstrip("+-").rstrip("a").endswith("l"):
+                note.append(f"returns to {a + 4:X}")
+            for _, t, k, *_ in self.ix.out(a, a + 1) if mn[0] != "b" else ():
+                n = self.nm(t)
+                tx = None if n else self.img.text_at(t)
+                note.append(f"{ix.KINDS[k]} {t:X}" + (f" {n}" if n else f" text {tx}" if tx else ""))
+            return ops, note
         m = ix.RIP.search(ops)
         if m:
             v = int(m[2], 0)
@@ -162,6 +205,8 @@ class Session:
 
     def boundary(self, r):
         """the start of the instruction that covers r"""
+        if self.img.arch == "ppc":
+            return r & ~3
         f = self.fn(r)
         part = next((p for p in (self.ix.parts(f[0]) if f else []) if p[0] <= r < p[1]), None)
         if not part:
@@ -212,11 +257,23 @@ class Session:
         taken = [x for x in rows if x[2] in (LEA, IMM, PTR)]
         return direct, loads, taken
 
+    def confirms(self, r, sites):
+        """the places among sites where zword, too, sees the address r used: in its own list, or by name in its C for that function"""
+        ok = set(sites) & self.z.refs(r, 256)[0]
+        for site in set(sites) - ok:
+            f = self.fn(site)
+            if f and f[0] not in self._ctext:
+                j = self.z.decompile(f[0], True)
+                self._ctext[f[0]] = j.get("pseudocode") or "\n".join(x["text"] for x in j.get("lines", []))
+            if f and re.search(rf"\b0x0*{self.base + r:x}\b", self._ctext[f[0]]):
+                ok.add(site)
+        return ok
+
     # ------------------------------------------------------------ decompile
     def vectors(self, start):
         """({address: (C text or None, note, feeds logic)}, {address: {condition: meaning}}) for a function's vector instructions"""
         res, flags = {}, {}
-        for lo, hi in self.ix.parts(start):
+        for lo, hi in self.ix.parts(start) if self.img.arch == "x86" else ():
             ins = [x for x in self.md.disasm_lite(self.img.read(lo, hi - lo), lo)]
             to = {int(o, 16) for _, _, m, o in ins if m[0] == "j" and o[:2] == "0x"}
             v = Vectors(self, to)
@@ -280,6 +337,9 @@ class Session:
 
     # ------------------------------------------------------------ behaviour
     def emulate(self, start, args):
+        if self.img.arch == "ppc":                                  # zword's emulator does not run console code
+            from . import emu
+            return emu.run(self.img, start, args)
         a = []
         for x in args:
             a.append("--arg=" + x)

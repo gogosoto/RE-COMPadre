@@ -37,8 +37,8 @@ WRITE_FIRST = re.compile(r"^(mov|vmov|set|vextract|v?pextr|extractps|stmxcsr|vst
 UNARY_RW = {"inc", "dec", "neg", "not", "shl", "shr", "sar", "rol", "ror", "rcl", "rcr"}
 
 
-def decoder():
-    m = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
+def decoder(arch="x86"):
+    m = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64) if arch == "x86" else capstone.Cs(capstone.CS_ARCH_PPC, capstone.CS_MODE_32 | capstone.CS_MODE_BIG_ENDIAN | capstone.CS_MODE_PS)
     m.detail = False
     return m
 
@@ -107,6 +107,10 @@ class Index:
         ptrs = list(img.pointers())
         const = {a: t for a, t in ptrs if not img.sec(a).write}      # pointers in read-only memory
         first_data = min((s.rva for s in img.sections if not s.exec), default=0)
+        if img.arch == "ppc":                                    # console code has a reader of its own
+            from . import ppc
+            rows, count, vec, bad, traced = ppc.scan(img, ents)
+            code = []
         for s in code:
             lo, hi = s.rva, s.rva + min(s.vsize or s.rawsize, s.rawsize)
             starts = sorted({b for b, _, _ in ents if lo <= b < hi} | {lo})
@@ -252,7 +256,7 @@ class Index:
             for lo, hi in sorted((self.fstart[q], self.fend[q]) for q in self._kids(p)):
                 if end is None and lo == p or lo == end:
                     end = hi
-            return p, end, "unwind table" + ("" if p == self.fstart[i] else f", split part at {self.fstart[i]:X}")
+            return p, end, self.img.found + ("" if p == self.fstart[i] else f", split part at {self.fstart[i]:X}")
         i = bisect.bisect_right(self.fstart, r) - 1
         lo = max(self.fend[i] if i >= 0 else s.rva, s.rva)
         hi = min(self.fstart[i + 1] if i + 1 < len(self.fstart) else s.end, s.end)

@@ -22,6 +22,7 @@ RE-COMPadre opens a finished program and shows you what its code does, without t
 14. [Files, folders and settings](#14-files-folders-and-settings)
 15. [When something goes wrong](#15-when-something-goes-wrong)
 16. [Working with an AI agent](#16-working-with-an-ai-agent)
+17. [Wii and GameCube games](#17-wii-and-gamecube-games)
 
 ## 1. Install
 
@@ -34,12 +35,13 @@ recompadre fetch
 
 `fetch` downloads the decompiler engine, [zword](https://github.com/sai2fast/zword), and checks its fingerprint before installing it. If the fingerprint is wrong, nothing is installed. On a computer without internet, download the release yourself and run `recompadre fetch --archive FILE`.
 
-Two parts are optional:
+Three parts are optional:
 
 | You want to | You need |
 | --- | --- |
 | watch a native program while it runs | `pip install frida` |
 | watch a web page, an Electron app or Node.js | Chrome, Edge or Chromium, already on your computer |
+| run one function of a Wii or GameCube game | `pip install unicorn` |
 
 If typing `recompadre` does nothing, your system has not put it on the path. `python -m recompadre` does the same thing.
 
@@ -59,7 +61,7 @@ PASS  the raw index has every data reference zword found  [50 compared, 0 missin
 PASSED  6/6
 ```
 
-`init` takes a `.exe`, `.dll`, `.so`, `.apk`, `.jar`, `.js`, `.asar`, `.wasm`, a whole app folder, or a file with no ending at all. It works out what the file is by reading it.
+`init` takes a `.exe`, `.dll`, `.so`, `.apk`, `.jar`, `.js`, `.asar`, `.wasm`, a Wii or GameCube `main.dol`, a whole app or game folder, or a file with no ending at all. It works out what the file is by reading it.
 
 The lines above are the **self-test**. RE-COMPadre has two readers, written separately. The self-test makes them read random functions and compare. `PASSED` means they agree on this program. If it does not say `PASSED`, do not trust the answers yet: run `recompadre selftest` and read what failed.
 
@@ -170,6 +172,16 @@ recompadre bytes 14030 4 -t u32    # as a number
 ```
 
 The types are `hex`, `u8`, `u16`, `u32`, `u64`, `f32`, `f64`, `ptr` and `guid`.
+
+### The whole program at once
+
+```bash
+recompadre save out         # a new folder with every function as C, every call and every string
+```
+
+`save` writes one `.c` file per function into `out/code/`, sorted into folders by address. Each file starts with what was checked: `Both readers agree on every call`, or `CHECK` and the call the C does not show. Three lists sit beside the code: `functions.tsv`, `calls.tsv` and `strings.tsv`. Open `README.txt` in the folder first: it has the counts.
+
+The folder must be new or empty. The C is a reading aid: it has no real names and no types. It is still the program's code, so it belongs to whoever owns the program.
 
 ### Try a function
 
@@ -543,3 +555,36 @@ The `work` folder inside your user folder may be deleted when no command is runn
 `recompadre mcp` serves these same commands to an AI agent such as Claude Code, Codex or Cursor. The [agent guide](MCP.md) shows how to connect one, what it can and cannot do, and how the lock on live watching works.
 
 The limits of the tool are listed in the [README](../README.md#straight-talk-the-limits). Found a wrong answer? That is the most useful bug report there is: [open an issue](https://github.com/gogosoto/RE-COMPadre/issues).
+
+## 17. Wii and GameCube games
+
+A console game is a program for another processor, PowerPC. RE-COMPadre reads it with the same commands as any other program.
+
+**Get the files from your own disc first.** A disc image (`.iso`, `.wbfs`, `.rvz` and the like) is encrypted, and RE-COMPadre does not decrypt. Dolphin does this step: right-click your game, then Properties, Filesystem, Extract Entire Disc. You get a folder. The game's code is in `sys/main.dol`, and some games keep more code in `.rel` files.
+
+```bash
+recompadre init extracted/sys/main.dol     # the main file alone
+recompadre init extracted                  # or the whole folder: main.dol and every .rel, as one program
+```
+
+```console
+$ recompadre init game
+PASS  the entry point is inside a known function
+PASS  25 random functions decompile  [25 did]
+NOTE  0 of 25 functions have a gap in their C that could not be filled in (2 needed filling in). ...
+PASS  the raw index has every direct call zword found  [21 compared; zword missed 0, raw index missed 0]
+PASS  both engines agree where functions start  [zword found 25 by itself, and 25 of them are starts in our list too; it was told the other 1]
+PASS  the raw index has every data reference zword found  [14 compared, 0 missing]
+PASSED  5/5
+```
+
+What is different on a console:
+
+- **Addresses are the console's own**, such as `80004000`. They are the ones Dolphin and other tools show.
+- **Function starts come from our reader.** The second engine finds only the functions that calls lead to from the start of the game, and games reach most of their code through tables. So it is told where the others start. What each function calls and touches it still reads by itself, and that is what gets compared. `status` shows how many it found alone.
+- **Data is found through base registers.** A console game reaches most of its small data as "register 13 plus a number". The reader works out what the game puts in registers 13 and 2 at its start. `status` shows them. If it cannot find them, it says so, and that data is not listed.
+- **`reads`, `writes` and `callers` claims need both readers.** A claim is `TRUE` only when the second engine sees the same address used at the same places. If only our reader sees it, the answer is `CANNOT CHECK`.
+- **Modules get addresses of our choosing.** The console decides where a `.rel` module goes while the game runs. We put them after the main file, in the order of their numbers. Addresses inside a module can differ from what you see in Dolphin; `status` lists where each one went.
+- **Maths on decimal numbers stays as assembly.** The second engine has no C for it on this processor. `dec` and `save` put the real instruction in its place as `asm { ... }`, so nothing is hidden.
+- **`run` and `same` use Unicorn** (`pip install unicorn`), a different emulator from the one for PC programs. Arguments are whole numbers and buffers. 64-bit values are not compared. It stops with `DID NOT FINISH` at instructions it cannot model, such as the console's paired-number maths.
+- Watching a game while it runs is not part of this.

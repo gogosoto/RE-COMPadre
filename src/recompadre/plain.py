@@ -6,7 +6,7 @@ import re
 import struct
 import zipfile
 
-from . import jsfiles, managed, readable, wasm
+from . import dol, jsfiles, managed, readable, wasm
 from .util import Fail, atomic, clean, quoted
 from .zword import Zword
 
@@ -15,8 +15,10 @@ ONE = "ONE ENGINE: this kind of program is read by zword alone, so nothing here 
 
 def kind_of(path):
     """('strict' | 'native' | 'java' | 'net' | 'wasm' | 'dex' | 'js' | 'jsc', a name for people)"""
+    if path.lower().endswith(dol.DISC):
+        raise Fail(f"{os.path.basename(path)} {dol.NO_DISC}")
     if os.path.isdir(path):
-        return "js", "JavaScript app or folder"
+        return ("strict", "Wii or GameCube game") if dol.is_game(path) else ("js", "JavaScript app or folder")
     try:
         with open(path, "rb") as f:
             h = f.read(4096)
@@ -38,9 +40,16 @@ def kind_of(path):
         m = struct.unpack_from("<H" if h[5] == 1 else ">H", h, 18)[0]
         if m == 62 and h[4] == 2:
             return "strict", "Linux program"
+        if m == 20 and h[4:6] == b"\x01\x02":
+            return "strict", "PowerPC program"
         return "native", {183: "ARM64 Linux or Android program", 40: "ARM Linux or Android program", 3: "32-bit Linux program", 243: "RISC-V program", 8: "MIPS program"}.get(m, "Linux-style program")
     if h[:4] == b"\0asm":
         return "wasm", "WebAssembly module"
+    size = os.path.getsize(path)
+    if path.lower().endswith(".dol") and dol.looks_like_dol(h, size):
+        return "strict", "Wii or GameCube main game file"
+    if path.lower().endswith(".rel") and dol.looks_like_rel(h, size):
+        return "strict", "Wii or GameCube code module"
     if h[:4] == b"dex\n":
         return "dex", "Android bytecode"
     if h[:4] in (b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe"):

@@ -11,6 +11,7 @@ import os
 import re
 import time
 
+from . import dol
 from .elf import open_image
 from .jsfiles import Files
 from .pe import sha256
@@ -27,7 +28,9 @@ PROVIDED = (r"^(api-ms-win-(crt|core|security|eventing)|ucrtbase|msvcp\d|msvcrt|
 
 
 def fingerprint(path):
-    return Files(path).fingerprint() if os.path.isdir(path) else sha256(path)
+    if not os.path.isdir(path):
+        return sha256(path)
+    return dol.fingerprint(path) if dol.is_game(path) else Files(path).fingerprint()
 
 
 class Project:
@@ -120,7 +123,7 @@ class Project:
 
     def _verify(self, name, path, want, work):
         st = os.stat(path)
-        key = f"{os.path.abspath(path)}|" + (Files.stamp_of(path) if os.path.isdir(path) else f"{st.st_size}|{st.st_mtime_ns}")
+        key = f"{os.path.abspath(path)}|" + ((dol.stamp(path) if dol.is_game(path) else Files.stamp_of(path)) if os.path.isdir(path) else f"{st.st_size}|{st.st_mtime_ns}")
         p = os.path.join(work, f"verified-{hashlib.sha256(os.path.abspath(path).encode()).hexdigest()[:16]}.json")
         try:
             with open(p) as f:

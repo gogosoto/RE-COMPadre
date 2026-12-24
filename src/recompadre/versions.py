@@ -139,6 +139,8 @@ def compare(a, fa, b, fb, kinds, width, runs, seed):
     for row in itertools.chain(real(a, fa, kinds), inputs(kinds, runs, seed)):
         x, why = outcome(a, fa, row, width)
         y, why2 = outcome(b, fb, row, width)
+        if x is not None and y is not None and a.img.arch != b.img.arch and (x[1:] != ((), ()) or y[1:] != ((), ())):
+            x, why = None, "the two programs are for different processors, so the memory they write cannot be compared"
         if x is None or y is None:
             k = why or why2
             skip[k] = skip.get(k, 0) + 1

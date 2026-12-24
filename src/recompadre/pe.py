@@ -31,7 +31,8 @@ def sha256(path):
 
 
 class Image:
-    kind = "Windows"
+    kind, arch = "Windows", "x86"
+    found = "unwind table"                                       # how function starts are known
     survives = frozenset(("rbx", "rbp", "rsi", "rdi", "r12", "r13", "r14", "r15"))    # registers a call must leave alone
     vector_saved = frozenset(range(6, 16))
     def __init__(self, path):

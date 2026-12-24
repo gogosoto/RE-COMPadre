@@ -83,8 +83,8 @@ def _emulate(s, rest):
         return UNKNOWN, f"the emulator stopped at {stop.get('at', '?')}: {stop.get('reason')} {stop.get('instruction', '')}".strip()
     want, rax, low = int(m[3], 0), int(j["return"]["rax"], 16), int(j["return"]["low32"], 16)
     if want in (rax, low) or want < 0 and (want & 0xFFFFFFFF == low or want & (1 << 64) - 1 == rax):
-        return TRUE, "one engine: zword's emulator. The program itself was not run"
-    return FALSE, f"it returns {low:#x} (rax {rax:#x})"
+        return TRUE, f"one engine: {j.get('engine', 'zword')}'s emulator. The program itself was not run"
+    return FALSE, f"it returns {low:#x}" + (f" (rax {rax:#x})" if rax != low else "")
 
 
 def _same_code(s, rest):
@@ -139,12 +139,27 @@ def check(s, text):
         if kind == "callers":
             direct, loads, taken = s.call_sites(r)
             v, why = _same(_sites(s, b), {x[1] for x in direct}, "every direct call in the raw code")
+            if v == TRUE and s.img.arch == "ppc":                # console code: the second reader must list the same
+                z, cut = s.z.callers(r)
+                mine = {x[1] for x in direct}
+                if z - mine or (mine - z and not cut):
+                    odd = sorted((z - mine) | (mine - z))
+                    return UNKNOWN, "the two readers disagree about " + ", ".join(f"{x:X}" for x in odd[:6]) + ". Settle it with asm"
+                why = "both readers list the same call sites"
             return v, why + (f"; also loaded into a register at {len(loads)} place(s)" if loads else "") + \
                 (f"; its address is taken at {len(taken)} place(s)" if taken else "")
         if kind in ("writes", "reads"):
             ks = (WRITE, RW) if kind == "writes" else (READ, RW)
             got = {x[1] for x in s.refs(r) if x[2] in ks} | {x[1] for x in s.ix.covering(r) if x[2] in ks}
-            return _same(_sites(s, b), got, f"every {kind[:-1]} that can be traced in the raw code; pointers passed in or kept in memory are not covered")
+            v, why = _same(_sites(s, b), got, f"every {kind[:-1]} that can be traced in the raw code; pointers passed in or kept in memory are not covered")
+            if v == TRUE and s.img.arch == "ppc":                # console addresses are built in two steps: the second reader must see them too
+                seen = s.confirms(r, got)
+                if seen != got:
+                    return UNKNOWN, f"only our reader sees the {kind[:-1]} at " + ", ".join(f"{x:X}" for x in sorted(got - seen)[:6]) + "; the second engine does not name this address there"
+                if not got and s.z.refs(r, 16)[0]:
+                    return UNKNOWN, "our reader finds none, but the second engine lists references to this address. Look at: xrefs"
+                why = ("both readers see this address used at these places" if got else "neither reader finds one") + "; pointers passed in or kept in memory are not covered"
+            return v, why
         if kind == "function":
             f = s.fn(r)
             if not f:

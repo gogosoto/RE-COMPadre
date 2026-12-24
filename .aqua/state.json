@@ -183,6 +183,30 @@
       "question": "JavaScript: what proves it works?",
       "answer": "A score against open-source originals we squash ourselves, and a race against REA on the same real apps.",
       "date": "2026-12-23"
+    },
+    {
+      "stage": "feature",
+      "question": "Wii: which files?",
+      "answer": "The main game file and its code modules. Disc images are not read.",
+      "date": "2026-12-23"
+    },
+    {
+      "stage": "feature",
+      "question": "Wii: what is double-checked?",
+      "answer": "Calls, function starts, and reads and writes of data.",
+      "date": "2026-12-23"
+    },
+    {
+      "stage": "feature",
+      "question": "Wii: emulation?",
+      "answer": "Add it now with Unicorn (GPL-2.0) as an optional extra.",
+      "date": "2026-12-23"
+    },
+    {
+      "stage": "feature",
+      "question": "Wii: what proves it works?",
+      "answer": "A known program of our own and an outside referee on open-source PowerPC code.",
+      "date": "2026-12-23"
     }
   ],
   "features": {
@@ -192,6 +216,27 @@
       "result": ""
     },
     "queue": [
+      {
+        "id": "wii-gamecube",
+        "title": "Wii and GameCube games, double-checked",
+        "size": "large",
+        "weight": "T2",
+        "spec": "specs/003-wii-gamecube",
+        "branch": "main",
+        "base": "7dd01cf",
+        "screens": [],
+        "steps": {
+          "research": true,
+          "questions": true,
+          "trackerOpen": {
+            "skipped": "no tracker"
+          },
+          "specify": true,
+          "planShown": true,
+          "securityGate": true,
+          "excessReview": true
+        }
+      },
       {
         "id": "full-android",
         "title": "Full Android: permissions, resources, signatures, phones over USB, and the REA race",
@@ -418,10 +463,12 @@
     "last": {
       "date": "2026-12-24",
       "method": 1,
-      "scope": "audit-fixes",
+      "scope": "wii-gamecube",
       "result": "passed",
       "verifier": "none needed",
-      "tools": []
+      "tools": [
+        "fuzz"
+      ]
     }
   }
 }
