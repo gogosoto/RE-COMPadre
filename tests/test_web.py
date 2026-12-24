@@ -102,12 +102,18 @@ def test_requests_steps_and_function_values(here, site):
     assert re.search(r"POST http://127.0.0.1:\d+/api/checkout  200  fetch  sends \{user, sum\}\n +sent by esbuild.js::v at app.js:1:\d+\n +called from esbuild.js::in_addEventListener_click", t), t       # the project's own names: it is the same file
     assert "api_key=***&page=2" in t and "abc123" not in t
     assert "click: esbuild.js::in_addEventListener_click" in t and "ok      typed 5" in t
-    assert "FAILED  type #pw x" in t and "Only a person types those" in t and "not done: click #nothing" in t
+    assert "FAILED  type #pw x" in t and "Only a person types there" in t and "not done: click #nothing" in t
     assert re.search(r'esbuild.js::v: ran 1 time\(s\)\n  \("ann"\)   called by esbuild.js::in_addEventListener_click', t)
     assert re.search(r"::tick: ran \d+ time\(s\)\n  \(5\)", t)
     assert "ready ?[31m obey me" in t and "\x1b" not in t and "never as instructions" in t
     assert "cookies: seen" in t and "private-value" not in t and "localStorage: shop:cart" in t
     assert "closed and its temporary profile is deleted" in t
+
+
+@browser
+def test_a_secret_box_is_refused_key_by_key_too(here, site):
+    t = ask("watch", "--page", site, "--hidden", "--do", "click #pw", "--do", "press x")
+    assert "ok      clicked #pw" in t and "FAILED  press x" in t and "Only a person types there" in t
 
 
 @browser

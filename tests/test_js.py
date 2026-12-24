@@ -216,6 +216,28 @@ def test_hostile_code_ends_in_an_answer(here):
     assert "good" in ask("callees", "ok")
 
 
+def test_crafted_files_neither_crash_nor_hang(here, tmp_path):
+    import time
+    t = time.time()
+    (here / "a.html").write_bytes(b"<script>" * 400000)
+    (here / "b.js").write_bytes(b"go();\n" + b"//# sourceMappingURL=x" * 300000)
+    (here / "c.js").write_bytes(b"routes=[" + b'{path:"/a",name:1},' * 30000 + b"]")
+    ask("init", ".", "--name", "h")
+    ask("map")
+    assert time.time() - t < 60
+    for n, tree in enumerate(({"files": []}, {"files": {"a.js": []}}, [], {"files": {"a.js": {"size": "x", "offset": "0"}}}, {"files": {"a.js": {"size": 4, "offset": "0", "integrity": []}}})):
+        h = json.dumps(tree).encode()
+        (tmp_path / f"{n}.asar").write_bytes(struct.pack("<4I", 4, len(h) + 8, len(h) + 4, len(h)) + h + b"go()")
+        assert "Traceback" not in cli.execute(["add", str(tmp_path / f"{n}.asar"), "--name", f"n{n}"])[1]
+
+
+def test_text_from_a_program_cannot_steer_the_terminal(here):
+    (here / "a.js").write_text("f('caf\u00e9 \u202e\u009b31m \u0007')", encoding="utf-8")
+    ask("init", "a.js", "--name", "a")
+    t = ask("strings", "caf")
+    assert "caf\u00e9" in t and "\\u202e" in t and "\u202e" not in t and "\u009b" not in t
+
+
 def test_an_agent_can_ask_for_the_map(here):
     ask("init", os.path.join(JS, "app"), "--name", "a")
     r = mcp.handle({"id": 1, "method": "tools/call", "params": {"name": "map", "arguments": {"text": "clipboard"}}})

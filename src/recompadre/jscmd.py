@@ -1,5 +1,6 @@
 """What the commands print for JavaScript: dec, map, save, diff and the self-test."""
 import bisect
+import hashlib
 import json
 import os
 import random
@@ -79,12 +80,12 @@ def srcmap(c, ai):
         code.smaps = {}
     if ai not in code.smaps:
         n, m = code.j["assets"][ai], None
-        r = re.search(rb"//[#@]\s*sourceMappingURL=([^\s'\"]+)\s*$", code.bytes(ai)[-(24 << 20):])
-        if r and r[1].startswith(b"data:"):
+        r = jsfiles.map_address(code.bytes(ai))
+        if r and r.startswith(b"data:"):
             import base64
-            m = base64.b64decode(r[1].partition(b",")[2])
+            m = base64.b64decode(r.partition(b",")[2])
         else:
-            p = os.path.normpath(os.path.join(os.path.dirname(n), r[1].decode("utf-8", "replace"))).replace("\\", "/") if r else ""
+            p = os.path.normpath(os.path.join(os.path.dirname(n), r.decode("utf-8", "replace"))).replace("\\", "/") if r else ""
             m = c.code.files.get(p) or c.code.files.get(n + ".map")
         code.smaps[ai] = Map(m)
     return code.smaps[ai]
@@ -281,6 +282,8 @@ def spot(c, u):
 def safe(name):
     """a path from inside a program, as parts that are safe on every system. Never leads out of the folder it is put in"""
     ps = [re.sub(r'[<>:"|?*\x00-\x1f\\]', "_", p).rstrip(". ")[:100] or "_" for p in name.split("/") if p not in ("", ".", "..")][-12:] or ["file"]
+    if sum(map(len, ps)) > 150:                                  # Windows stops at 260 characters for the whole path
+        ps = [hashlib.sha256(name.encode()).hexdigest()[:12], ps[-1][-60:]]
     return ["_" + p if re.fullmatch(r"(?i)(con|prn|aux|nul|com\d|lpt\d)(\..*)?", p) else p for p in ps]
 
 
@@ -288,7 +291,11 @@ def save(c, a, say):
     d = os.path.abspath(a.dir)
     if os.path.lexists(d) and (os.path.islink(d) or not os.path.isdir(d) or os.listdir(d)):
         raise Fail(f"{a.dir} already has something in it. Give a new or empty folder")
-    code, used, n, plain, orig = c.code, set(), 0, 0, 0
+    code, used, dirs, n, plain, orig = c.code, set(), set(), 0, 0, 0
+
+    def ups(q):
+        ps = q.split("/")
+        return ["/".join(ps[:k]) for k in range(1, len(ps))]
 
     def put(folder, name, data):
         ps = safe(name)
@@ -296,11 +303,12 @@ def save(c, a, say):
         if not dot or end not in ("js", "mjs", "cjs", "jsx", "ts", "tsx", "vue", "svelte", "json", "css"):
             stem, end = ps[-1], "js"
         k = 1
-        while (q := "/".join([folder, *ps[:-1], f"{stem}{'' if k == 1 else f'-{k}'}.{end}"])).lower() in used or any(q.lower().startswith(x + "/") for x in used):
+        while (q := "/".join([folder, *ps[:-1], f"{stem}{'' if k == 1 else f'-{k}'}.{end}"])).lower() in used or q.lower() in dirs or any(x in used for x in ups(q.lower())):
             k += 1
             if k > 50 and "/" in q:
                 ps = ["_".join(ps)]
         used.add(q.lower())
+        dirs.update(ups(q.lower()))
         p = os.path.join(d, *q.split("/"))
         os.makedirs(os.path.dirname(p), exist_ok=True)
         with open(p, "x", encoding="utf-8", newline="\n") as f:

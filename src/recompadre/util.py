@@ -1,4 +1,5 @@
 """Small helpers shared by every module."""
+import json
 import os
 import re
 import time
@@ -11,6 +12,12 @@ class Fail(Exception):
 def clean(s):
     """names inside a program are untrusted: keep them printable and on one line"""
     return re.sub(r"[^\x20-\x7e]", "?", s)
+
+
+def quoted(s, most=160):
+    """text from a program between quotes: other alphabets stay readable, but nothing that steers a terminal or hides the order of the letters"""
+    t = json.dumps(s[:most], ensure_ascii=False)
+    return "".join(c if c.isprintable() else f"\\u{ord(c):04x}" for c in t)
 
 
 def atomic(path, data):

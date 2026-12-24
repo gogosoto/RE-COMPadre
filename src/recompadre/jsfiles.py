@@ -132,7 +132,8 @@ class Files:
                 return f.read(n)
         while todo:
             d, t = todo.pop()
-            for k, v in sorted((t.get("files") or {}).items() if isinstance(t, dict) else ()):
+            files = t.get("files") if isinstance(t, dict) else None
+            for k, v in sorted(files.items()) if isinstance(files, dict) else ():
                 if not isinstance(v, dict) or "/" in k or "\\" in k or k in ("..", ".", ""):
                     self.notes.append(f"an entry with an unsafe name was refused: {clean(str(k))[:80]}")
                     continue
@@ -227,11 +228,24 @@ def scripts(name, data):
     """[(name, text as bytes)] of the code in one file. A page can hold several"""
     if not name.lower().endswith(PAGE):
         return [(name, data)]
-    out = []
-    for i, m in enumerate(re.finditer(rb"<script\b([^>]*)>(.*?)</script\s*>", data, re.S | re.I)):
-        if m[2].strip() and not re.search(rb"\btype\s*=\s*[\"']?(?!module|text/javascript|application/javascript)[\w/+-]+", m[1], re.I):
-            out.append((f"{name}#{i + 1}", m[2]))
+    out, low, at, i = [], data.lower(), 0, 0
+    while (a := low.find(b"<script", at)) >= 0:
+        b = low.find(b">", a)
+        z = low.find(b"</script", b)
+        if b < 0 or z < 0:
+            break
+        i, at = i + 1, z + 8
+        t = re.search(rb"\btype\s*=\s*[\"']?([\w/+-]+)", low[a:min(b, a + 4000)])
+        if data[b + 1:z].strip() and (not t or t[1] in (b"module", b"text/javascript", b"application/javascript")):
+            out.append((f"{name}#{i}", data[b + 1:z]))
     return out
+
+
+def map_address(b):
+    """where the code says its source map is, or None"""
+    at = b.rfind(b"sourceMappingURL=")
+    m = re.match(rb"[^\s'\"]+", b[at + 17:]) if at > 2 and b[max(0, at - 6):at].strip()[-1:] in (b"#", b"@") else None
+    return m[0] if m and len(b) - at - 17 - m.end() < 200 else None
 
 
 def looks_like_js(path, head):

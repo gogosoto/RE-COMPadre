@@ -1098,17 +1098,17 @@ class Reader:
         have = {n: (s, r) for n, s, r in self.files.list if n.lower().endswith(".map")}
         for ai, a in enumerate(self.assets):
             b, j = a["b"], None
-            m = re.search(rb"//[#@]\s*sourceMappingURL=([^\s'\"]+)\s*$", b[-(24 << 20):])
+            m = jsfiles.map_address(b)
             n = a["name"]
-            if m and m[1].startswith(b"data:"):
+            if m and m.startswith(b"data:"):
                 import base64
                 try:
-                    h, _, d = m[1].partition(b",")
+                    h, _, d = m.partition(b",")
                     j = base64.b64decode(d, validate=True) if h.endswith(b"base64") else None
                 except ValueError:
                     j = None
             else:
-                rel = os.path.normpath(os.path.join(os.path.dirname(n), m[1].decode("utf-8", "replace"))).replace("\\", "/") if m else ""
+                rel = os.path.normpath(os.path.join(os.path.dirname(n), m.decode("utf-8", "replace"))).replace("\\", "/") if m else ""
                 hit = have.get(rel) or have.get(n + ".map")
                 j = hit[1]() if hit else None
             if j:

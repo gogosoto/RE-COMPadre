@@ -7,7 +7,7 @@ import struct
 import zipfile
 
 from . import jsfiles, managed, readable, wasm
-from .util import Fail, atomic, clean
+from .util import Fail, atomic, clean, quoted
 from .zword import Zword
 
 ONE = "ONE ENGINE: this kind of program is read by zword alone, so nothing here was cross-checked."
@@ -408,7 +408,7 @@ def _managed(c, a, say):
             if u.kind == "string" and rx.search(u.target):
                 hit.setdefault(u.target, []).append(u)
         for t, us in list(hit.items())[:a.limit]:
-            say(f"  {json.dumps(t[:160], ensure_ascii=False)}")
+            say("  " + quoted(t))
             for u in us[:6]:
                 say(f"      {_site(c, u)}")
             if len(us) > 6:
@@ -508,7 +508,7 @@ def claim(c, text):
             a, arrow, b = rest.partition(" -> ")
             i = code.by_name[c.one(a)]
             has = [u.target for u in code.of.get(i, []) if u.kind == "string"]
-            return ("TRUE", "the method uses this text") if b.strip().strip('"') in has else ("FALSE", f"its texts are: {json.dumps(has[:6], ensure_ascii=False)}")
+            return ("TRUE", "the method uses this text") if b.strip().strip('"') in has else ("FALSE", "its texts are: " + ", ".join(quoted(x) for x in has[:6]))
     except Fail as e:
         return "UNREADABLE", str(e)
     return "UNREADABLE", "for this kind of program: calls METHOD -> METHOD | reads METHOD -> FIELD | writes METHOD -> FIELD | callers METHOD = METHOD ; METHOD | text METHOD -> \"text\""

@@ -1,6 +1,7 @@
 """Our own reader for WebAssembly: names, imports, texts, calls, and a readable form with the stack folded away.
 
 zword reads the same bytes separately. compare() checks every instruction boundary and every call target against it."""
+import bisect
 import re
 import struct
 
@@ -369,11 +370,10 @@ class Wasm(Code):
         """the text stored at an address, when it is one"""
         if not isinstance(v, int) or v <= 0:
             return None
-        for at, p, n in self.texts:
-            if at <= v < at + n:
-                m = re.match(rb"[\x09\x0a\x0d\x20-\x7e]{4,300}", self.d[p + v - at:p + n])
-                return m[0].decode() if m else None
-        return None
+        k = bisect.bisect_right(self.texts, (v, len(self.d), 0)) - 1
+        at, p, n = self.texts[k] if k >= 0 else (0, 0, 0)
+        m = re.match(rb"[\x09\x0a\x0d\x20-\x7e]{4,300}", self.d[p + v - at:min(p + n, p + v - at + 300)]) if v < at + n else None
+        return m[0].decode() if m else None
 
     def _model(self):
         ex = {i: n for n, k, i in self.exports if k == "function"}
@@ -392,7 +392,7 @@ class Wasm(Code):
             self.body[m] = i
             self.methods.append(Method(str(i), self.names[i], (a, z)))
             try:
-                for at, b, k, arg, _ in self.ops(self.start(a)[0], z):
+                for at, b, k, arg, _ in self.ops(self.start(a), z):
                     if k == "call":
                         self.uses.append(Use(m, at, "call", self.names[arg]))
                     elif k in ("call_indirect", "call_ref"):
@@ -408,23 +408,19 @@ class Wasm(Code):
         self.finish()
 
     def start(self, a):
-        """(place of the first instruction, [types of the local variables])"""
+        """the place of the first instruction, after the list of local variables"""
         n, p = self.vec(a)
-        t = []
         for _ in range(n):
-            c, p = leb(self.d, p)
-            v, p = self.val(p)
-            if len(t) + c > 60000:
-                raise ValueError("too many local variables")
-            t += [v] * c
-        return p, t
+            _, p = leb(self.d, p)
+            _, p = self.val(p)
+        return p
 
     # ------------------------------------------------------------------------ the readable form
     def fold(self, m):
         """[(place, text)]: C-like, stack folded away, order of effects kept"""
         a, z = self.methods[m].code
         args, res = self.types[self.sigs[self.body[m]][0]]
-        p, loc = self.start(a)
+        p = self.start(a)
         out, st, ind, tmp, ctl = [], [], 1, [0], [["function", res, [], 0, False]]
         dead = False
         name = lambda i: f"p{i}" if i < len(args) else f"v{i}"           # noqa: E731
@@ -633,7 +629,7 @@ def compare(c, i):
     a, z = code.methods[i].code
     j, lines = c.steps(int(code.methods[i].id))
     try:
-        mine = {at: (p - at, b, k, arg) for at, b, k, arg, p in code.ops(code.start(a)[0], z)}
+        mine = {at: (p - at, b, k, arg) for at, b, k, arg, p in code.ops(code.start(a), z)}
     except (IndexError, ValueError, struct.error) as e:
         return [f"our reader stopped: {clean(str(e))}"], 0
     out, same = [], 0

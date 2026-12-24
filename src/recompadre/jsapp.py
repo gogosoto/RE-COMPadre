@@ -1,4 +1,5 @@
 """What a JavaScript app is made of: windows, messages between page and system, pages and web addresses."""
+import bisect
 import re
 
 from .js import FUNCS, literal, text
@@ -136,6 +137,7 @@ def _joined(n, r, scope):
 def _pages(r, info):
     """{path: "/cart", component: ...}: an object with a path and something to show for it"""
     for ai, a in enumerate(r.assets):
+        order = sorted((i for i, f in enumerate(r.fns) if f.asset == ai), key=lambda i: (r.fns[i].a, -r.fns[i].z))
         for m in re.finditer(rb"""\bpath\s*:\s*(["'`])(/[^"'`\n]{0,120}|)\1""", a["b"]):
             n = a["tree"].root_node.named_descendant_for_byte_range(m.start(), m.end())
             while n is not None and n.type != "object":
@@ -144,12 +146,13 @@ def _pages(r, info):
                 continue
             keys = {text(p.child_by_field_name("key")) if p.type == "pair" else text(p) for p in n.named_children if p.type in ("pair", "shorthand_property_identifier")}
             if keys & {"component", "element", "view", "children", "loader", "lazy", "Component", "render", "redirect", "handler", "loadChildren", "loadComponent", "page", "action", "name"}:
-                info["pages"].append([clean(m[2].decode("utf-8", "replace")), "route", _owner(r, ai, m.start()), m.start()])
+                info["pages"].append([clean(m[2].decode("utf-8", "replace")), "route", _owner(r, order, m.start()), m.start()])
 
 
-def _owner(r, ai, at):
-    best = None
-    for i, f in enumerate(r.fns):
-        if f.asset == ai and f.a <= at < f.z and (best is None or f.z - f.a < best[1]):
-            best = (i, f.z - f.a)
-    return best[0] if best else 0
+def _owner(r, order, at):
+    """the innermost function at a place; order: the functions of one file by where they start, outer ones first"""
+    k = bisect.bisect_right(order, at, key=lambda i: r.fns[i].a) - 1
+    i = order[k] if k >= 0 else None
+    while i is not None and not r.fns[i].a <= at < r.fns[i].z:
+        i = r.fns[i].up
+    return i if i is not None else 0

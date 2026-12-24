@@ -317,6 +317,8 @@ class Watch:
             w = self.link.post(m, s, **p)
             if s is None:
                 w[0].wait(20)                                    # Node.js and workers lack some of these, which is fine
+        if self.own and s is None:                               # a click must not leave files on this computer
+            self.link.post("Browser.setDownloadBehavior", behavior="deny")[0].wait(10)
         if self.did_that and s is None:
             self.link.ask("Profiler.enable")
             self.link.ask("Profiler.startPreciseCoverage", callCount=True, detailed=False)
@@ -334,6 +336,8 @@ class Watch:
                 r, k = p["request"], (s, p["requestId"])
                 if k in self.requests:                           # a redirect uses the same number again
                     self.requests[k]["status"] = p.get("redirectResponse", {}).get("status")
+                if len(self.requests) > 20000:                   # a page that is left open for hours
+                    self.requests = {x: q for x, q in self.requests.items() if x in self.waiting}
                 self.requests[k] = {"method": r["method"], "url": r["url"], "type": p.get("type", ""), "by": p.get("initiator", {}), "body": r.get("postData"), "status": None, "session": s}
                 self.waiting.add(k)
                 if len(self.order) < 5000:
@@ -367,7 +371,7 @@ class Watch:
                     return                                       # the page can call it too, with anything
                 r["n"] += 1
                 if len(r["new"]) < SHOWN and isinstance(j.get("a"), list):
-                    r["new"].append((j["a"][:8], str(j.get("s", ""))[:4000]))
+                    r["new"].append(([str(v)[:200] for v in j["a"][:8]], str(j.get("s", ""))[:4000]))
                 if r["n"] >= SHOWN and r["bp"]:
                     self.link.post("Debugger.removeBreakpoint", r["session"], breakpointId=r["bp"])
                     r["bp"] = None
@@ -393,7 +397,7 @@ class Watch:
             try:
                 x.src = self.link.ask("Debugger.getScriptSource", x.session, scriptId=x.id)["scriptSource"]
                 self.names[k] = Names(x.src, x.name, self.project)
-            except (Refused, RecursionError, ValueError):
+            except Exception:                                    # only names are lost, and the code is not ours
                 self.names[k] = None
         return self.names[k]
 
@@ -490,6 +494,13 @@ class Watch:
             self.link.ask("Input.dispatchMouseEvent", type=t, x=x, y=y, button="left" if n else "none", clickCount=n)
         return o
 
+    def _private(self, what):
+        """refuse when the keys would go to a box for a secret, wherever on the page it is"""
+        r = self.link.ask("Runtime.evaluate", returnByValue=True, expression="(()=>{let e=document.activeElement;while(e&&e.shadowRoot&&e.shadowRoot.activeElement)e=e.shadowRoot.activeElement;"
+                          "return !!e&&(e.tagName==='IFRAME'||e.type==='password'||/password|one-time-code|cc-/.test(e.autocomplete||''))})()")
+        if r["result"].get("value") is not False:
+            raise Refused(f"{what} is for a password, code or card number, or is inside another page. Only a person types there, in the browser window")
+
     def step(self, t):
         """carry out one step and say what came of it"""
         k, _, rest = t.strip().partition(" ")
@@ -506,10 +517,8 @@ class Watch:
             o = self._find(sel)
             if not o:
                 raise Refused(f"nothing on the page matches {sel}")
-            r = self.link.ask("Runtime.callFunctionOn", objectId=o, functionDeclaration="function(){return this.type==='password'||/password|one-time-code|cc-/.test(this.autocomplete||'')}", returnByValue=True)
-            if r["result"].get("value"):
-                raise Refused(f"{sel} is for a password, code or card number. Only a person types those, in the browser window")
             self._click(sel)
+            self._private(sel)
             self.link.ask("Input.insertText", text=m[2])
             self.settle(3)
             return f"typed {len(m[2])} character(s) into {sel}"
@@ -517,6 +526,8 @@ class Watch:
             code = {"Enter": 13, "Tab": 9, "Escape": 27, "Backspace": 8, "ArrowUp": 38, "ArrowDown": 40, "ArrowLeft": 37, "ArrowRight": 39, "Space": 32, "Delete": 46, "Home": 36, "End": 35}.get(rest)
             if code is None and len(rest) != 1:
                 raise Refused("press takes one character, or Enter, Tab, Escape, Backspace, Delete, Space, Home, End or an arrow such as ArrowDown")
+            if len(rest) == 1:
+                self._private("the box in use")
             ch = {"Enter": "\r", "Space": " "}.get(rest, rest if len(rest) == 1 else "")
             for e in ("keyDown", "keyUp"):
                 self.link.ask("Input.dispatchKeyEvent", type=e, key=" " if rest == "Space" else rest, windowsVirtualKeyCode=code or ord(rest.upper()), **({"text": ch} if ch and e == "keyDown" else {}))
@@ -616,7 +627,10 @@ class Watch:
     def _callers(self, st, s):
         """the lines of an Error().stack below the watched function"""
         out = []
-        for m in re.finditer(r"at (?:async )?(?:(.*?) \()?(\S+?):(\d+):(\d+)\)?$", st, re.M):
+        for ln in st.split("\n")[1:12]:
+            m = re.fullmatch(r"\s*at (?:async )?(?:([^()]*) \()?([^\s()]+):(\d+):(\d+)\)?", ln[:600])
+            if not m:
+                continue
             x = next((x for x in self.scripts.values() if x.url == m[2] or x.url == "file://" + m[2] or x.url == "file:///" + m[2].replace("\\", "/")), None)
             if x:
                 out.append(self.where({"scriptId": x.id, "lineNumber": int(m[3]) - 1, "columnNumber": int(m[4]) - 1, "functionName": m[1]}, x.session))
