@@ -11,6 +11,8 @@
 [![test](https://github.com/gogosoto/RE-COMPadre/actions/workflows/test.yml/badge.svg)](https://github.com/gogosoto/RE-COMPadre/actions/workflows/test.yml)
 [![license](https://img.shields.io/badge/license-Apache_2.0-f0a63a)](LICENSE)
 
+<img src="assets/social-preview.jpg" alt="Title card: the raccoon gunslinger tips his hat as a steam train passes. RE-COMPadre. Wanted: Dead or Decompiled." width="820">
+
 </div>
 
 RE-COMPadre helps you, or your AI agent, understand a program when you don't have its source code. Desktop apps, game executables, Android apps, Java, .NET, JavaScript, websites, WebAssembly: bring it in. It turns the machine code back into something you can read, finds who calls what, and tells you when an answer can't be trusted.
