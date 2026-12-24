@@ -256,9 +256,24 @@ def open_image(path):
     return Image(path, v, meta)
 
 
+def _own_cases(img, w, base, start, i, ptrs):
+    """where the jump table read just before the jump at w[i] leads, or None when no table is found there"""
+    near, high, out = w[max(start, i - 20):i], {}, None
+    count = next((x & 0xFFFF for x in reversed(near) if x >> 26 == 11), 0)           # sltiu: how many cases there are
+    for x in near:
+        if x >> 26 == 15:                                        # lui
+            high[x >> 16 & 31] = (x & 0xFFFF) << 16
+        elif x >> 26 in (9, 35) and x >> 21 & 31 in high:        # addiu or lw with the lower half
+            a = high[x >> 21 & 31] + ((x & 0xFFFF ^ 0x8000) - 0x8000) & M
+            if a in ptrs:
+                out = {ptrs[a + 4 * k] for k in range(count) if a + 4 * k in ptrs}
+    return out or None
+
+
 def functions(img):
     """[(start, end, start)]: the code section walked from function to function"""
     cases, out, holes = ppc.table_cases(img), [], dict(map(tuple, img.meta.get("holes", [])))
+    ptrs = dict(img.pointers())
     for s in img.sections:
         if not s.exec or not s.rawsize:
             continue
@@ -273,7 +288,7 @@ def functions(img):
             if not w[i] and base + 4 * i not in starts:          # a zero word is "do nothing": the filler between functions
                 i += 1
                 continue
-            start, far, table = i, i, False                      # far: the furthest place a branch inside the function leads to
+            start, far, table = i, i, set()                      # far: the furthest place a branch inside the function leads to
             while i < n:
                 x, a = w[i], base + 4 * i
                 if i != start and a in starts or a in holes:
@@ -284,10 +299,10 @@ def functions(img):
                     if start <= ti < n and base <= t[0] and (t[0] not in starts or ti == start) and (t[2] or ti - i < 0x2000):
                         far = max(far, ti)
                 elif x >> 26 == 0 and x & 63 == 8 and (x >> 21) & 31 != 31:
-                    table = True
+                    table |= _own_cases(img, w, base, start, i, ptrs) or cases
                 i += 2 if _moves(x) else 1                       # the instruction after a jump belongs to it
                 if _ends(x) and far < i:
-                    if table and i < n and base + 4 * i in cases and base + 4 * i not in starts:
+                    if i < n and base + 4 * i in table and base + 4 * i not in starts:
                         far = i                                  # a case of this function's jump table follows
                         continue
                     break

@@ -17,7 +17,7 @@ from recompadre.session import Session  # noqa: E402
 from recompadre.util import Fail  # noqa: E402
 
 FUNCS = ["leaf_add", "calls_leaf", "calls_calls_leaf", "reads_value", "writes_value", "text_user", "loop_sum", "two_paths", "tail",
-         "through_table", "pick", "scale", "fill", "mix", "mix_bad", "spin", "c_main", "_start", "use_gp", "muldiv", "sw", "gte", "hop", "bios_puts"]
+         "through_table", "pick", "scale", "fill", "mix", "mix_bad", "spin", "c_main", "_start", "use_gp", "muldiv", "sw", "after_sw", "gte", "hop", "bios_puts"]
 
 
 @pytest.fixture(scope="module")
@@ -153,7 +153,7 @@ def test_a_trap_word_is_code(s, sym):
 
 def test_a_jump_table_keeps_its_cases_in_one_function(s, sym):
     lo, hi, _ = s.fn(sym["sw"])
-    assert lo == sym["sw"] and hi == sym["gte"]
+    assert lo == sym["sw"] and hi == sym["after_sw"]                            # a function only pointers lead to is not taken for a case
     assert s.fn(sym["c2"])[0] == sym["sw"]
     assert any(x[2] == LEA and lo <= x[1] < hi for x in s.ix.to(sym["table"]))  # the table is used with an index we do not know: listed as taken, not as read
 

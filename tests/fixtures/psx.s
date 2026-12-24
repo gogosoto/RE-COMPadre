@@ -64,6 +64,13 @@ c3: jr    $ra
 9:  jr    $ra
     addiu $v0, $zero, -1
 
+    .globl after_sw
+after_sw:                       # stands right after the switch and only a table of pointers leads to it. It is not a case of the switch
+    addu  $a0, $a0, $a0
+    addu  $a0, $a0, $a0
+    jr    $ra
+    addiu $v0, $zero, 53
+
     .globl gte
 gte:                            # the 3D maths unit. The assembler does not know most of its instructions, so they are written as numbers
     lui   $t0, %hi(vec)
@@ -91,6 +98,7 @@ bios_puts:                      # a call into the console's built-in system code
 table: .word c0, c1, c2, c3
     .data
 vec:  .word 1, 2, 3
+steps: .word after_sw, gte, hop
     .section .sdata, "aw"
 small_a: .word 0x1234
 small_b: .word 0

@@ -483,6 +483,24 @@
         "screens": [],
         "steps": {},
         "date": "2026-12-24"
+      },
+      {
+        "id": "functions-after-a-jump-table",
+        "title": "Functions that stand after a jump table are found as functions of their own",
+        "size": "small",
+        "weight": "T1",
+        "spec": "",
+        "branch": "try/ps1",
+        "pr": "",
+        "tracker": "",
+        "tests": {
+          "unit": "pass",
+          "smoke": "pass",
+          "e2e": "not set up"
+        },
+        "screens": [],
+        "steps": {},
+        "date": "2026-12-24"
       }
     ]
   },

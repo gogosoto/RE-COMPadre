@@ -66,7 +66,8 @@ def run(c, a, say):
                     "// " + {"agree": "Both readers agree on every call.", "differ": "CHECK: the C does not show the call(s) to " + ", ".join(f"{t:X}" for t in lack) + ". That is code that can never run, or a mistake by one reader. Settle it with asm.",
                              "missing": "The second engine gave no C for this function. Use asm."}.get(
                                  check, "The second engine has no C for some instructions here (mostly maths on decimal numbers). They stand in their place as asm { ... }."
-                                 + (f" {left} could not be placed: read asm for the whole function." if left else "")),
+                                 + (f" {left} could not be placed: read asm for the whole function." if left else "")
+                                 + (" It stops at a jump table (__jump_indirect): the code of the cases is missing here. Read it with asm." if "__jump_indirect(" in code and hi - lo > 16 else "")),
                     f"// Called or jumped to from {users} place(s)."]
             with open(os.path.join(folder, f"{lo:X}.c"), "x", encoding="utf-8", newline="\n") as f:
                 f.write("\n".join(head) + "\n" + code + ("" if code.endswith("\n") else "\n"))
