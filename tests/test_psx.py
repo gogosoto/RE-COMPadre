@@ -210,10 +210,12 @@ def test_decompile_and_assembly(s, sym):
 
 def test_save_writes_the_whole_game(game, s, sym, tmp_path):
     out = tmp_path / "out"
+    assert "add_two" in ask("name", f"{sym['leaf_add']:X}", "add_two", "--why", "it returns the sum of its two numbers: run 2 3 gives 5")
     t = ask("save", out)
     assert "saved to" in t
     rows = [x.split("\t") for x in (out / "functions.tsv").read_text().splitlines()[1:]]
     assert {int(r[0], 16) for r in rows} == {sym[n] for n in FUNCS}
+    assert "add_two(" in (out / "code" / f"{sym['tail'] >> 16:04X}" / f"{sym['tail']:X}.c").read_text()        # a saved name is used in the C of its callers
     assert all(r[4] in ("agree", "differ", "partial", "missing") for r in rows)
     code = (out / "code" / f"{sym['calls_leaf'] >> 16:04X}" / f"{sym['calls_leaf']:X}.c").read_text()
     assert f"{sym['leaf_add']:X}" in code and "Both readers agree" in code

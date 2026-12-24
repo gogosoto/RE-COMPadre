@@ -46,7 +46,7 @@ def run(c, a, say):
             status, code = theirs.get(lo, ("missing", ""))
             lack = [t for t in calls if f"sub_{z.a(t)[2:]}" not in code and (t not in c.names or c.names[t] not in code)]
             check = status if status != "complete" else "differ" if lack else "agree"
-            code, left = NAME.sub(lambda m: f"{m[1]}_{int(m[2], 16) - c.base:X}", code), 0
+            code, left = NAME.sub(lambda m: c.names.get(int(m[2], 16) - c.base) or f"{m[1]}_{int(m[2], 16) - c.base:X}", code), 0      # a saved name, where there is one
             if status != "complete":                             # one question to zword per function: it says which instruction each gap stands for
                 with contextlib.suppress(Fail):
                     dd = c.decompile(lo)

@@ -465,6 +465,24 @@
         "traceGaps": [
           "The spec, plan and task list were written in Spec Kit's format by hand, not by running each speckit skill; clarify and analyze were done as a cross-check of requirements against tasks."
         ]
+      },
+      {
+        "id": "save-uses-saved-names",
+        "title": "save writes saved names into the C of every function",
+        "size": "small",
+        "weight": "T1",
+        "spec": "",
+        "branch": "try/ps1",
+        "pr": "",
+        "tracker": "",
+        "tests": {
+          "unit": "pass",
+          "smoke": "pass",
+          "e2e": "not set up"
+        },
+        "screens": [],
+        "steps": {},
+        "date": "2026-12-24"
       }
     ]
   },
