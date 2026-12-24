@@ -165,6 +165,7 @@ def test_save_writes_the_whole_game(game, s, sym, tmp_path):
     code = (out / "code" / f"{sym['calls_leaf'] >> 16:04X}" / f"{sym['calls_leaf']:X}.c").read_text()
     assert f"{sym['leaf_add']:X}" in code and "Both readers agree" in code
     assert f"{sym['leaf_add']:X}\tcall" in (out / "calls.tsv").read_text()
+    assert f"leaves by jumping to {sym['leaf_add']:X}" in (out / "code" / f"{sym['tail'] >> 16:04X}" / f"{sym['tail']:X}.c").read_text()
     assert "wii-known-string" in (out / "strings.tsv").read_text()
     assert "already has something in it" in ask("save", out)
 

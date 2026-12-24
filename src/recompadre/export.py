@@ -68,6 +68,9 @@ def run(c, a, say):
                                  check, "The second engine has no C for some instructions here (mostly maths on decimal numbers). They stand in their place as asm { ... }."
                                  + (f" {left} could not be placed: read asm for the whole function." if left else "")),
                     f"// Called or jumped to from {users} place(s)."]
+            away = sorted({t for _, t, k in out if k == JMP})
+            if away:                                             # the second engine follows such a jump, so its C can run on into the other function
+                head.append("// CHECK: it leaves by jumping to " + ", ".join(f"{t:X}" for t in away) + ". C below that jump can belong to the function it jumps to. asm shows where this one ends.")
             with open(os.path.join(folder, f"{lo:X}.c"), "x", encoding="utf-8", newline="\n") as f:
                 f.write("\n".join(head) + "\n" + code + ("" if code.endswith("\n") else "\n"))
     n = 0
