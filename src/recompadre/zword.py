@@ -192,7 +192,7 @@ class Zword:
         """{target: [(site, function)]} from zword's own whole-program sweep. On MIPS its quick callers and callees have nothing,
         so it decompiles every function once and we ask its index about each function start. Kept beside the store"""
         if self._calls is None:
-            p = self.store + "-calls.json"
+            p = f"{self.store}-calls-{len(self.swept)}.json"
             if not os.path.isfile(p):
                 with Lock(p):
                     if not os.path.isfile(p):

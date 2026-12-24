@@ -58,11 +58,11 @@ def test_results_that_came_with_a_project_are_not_used(exe, tmp_path, monkeypatc
     assert not kept, "nothing that answers are built on may lie in the project"
     sha = Project.find().target()[2]["sha256"]
     work = mine(os.path.join("work", sha[:32]))
-    for f in os.listdir(os.path.join(work, "index-2")):                             # an index of nonsense, where older versions looked for it
-        p = os.path.join(".recompadre", sha[:16], "index-2")
+    for f in os.listdir(os.path.join(work, "index-3")):                             # an index of nonsense, where older versions looked for it
+        p = os.path.join(".recompadre", sha[:16], "index-3")
         os.makedirs(p, exist_ok=True)
         with open(os.path.join(p, f), "wb") as out:
-            out.write(b"\0" * os.path.getsize(os.path.join(work, "index-2", f)))
+            out.write(b"\0" * os.path.getsize(os.path.join(work, "index-3", f)))
     assert ask("claim", f"calls {site} -> leaf_add").startswith("TRUE")
 
 

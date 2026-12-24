@@ -56,7 +56,7 @@ class Session:
     def _teach(self, z):
         """zword finds console functions only by following calls from the start, and misses most. It is told where ours begin.
         What each function calls and touches it still reads by itself, so those answers can be compared"""
-        done = os.path.join(self.work, f"starts-{z.sha[:16]}.json")
+        done = os.path.join(self.work, f"starts-{z.sha[:16]}-{len(self.ix.fstart)}.json")
         if not os.path.isfile(done):
             self._tell(z, done)
         with open(done) as f:
