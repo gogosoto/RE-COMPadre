@@ -52,7 +52,7 @@ The capstone.dll row in the main README comes from an earlier run (96.6 s for RE
 
 | Reply size in characters | RE-COMPadre | REA |
 | --- | ---: | ---: |
-| tool list | 10,600 | 499,329 |
+| tool list | 14,500 | 499,329 |
 | rg.exe: decompile | 7,066 | 8,713 |
 | rg.exe: who uses this data | 516 | 3,218 |
 | rg.exe: who calls this | 959 | 5,615 |

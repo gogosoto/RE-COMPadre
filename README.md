@@ -10,14 +10,22 @@
 
 [![test](https://github.com/gogosoto/RE-COMPadre/actions/workflows/test.yml/badge.svg)](https://github.com/gogosoto/RE-COMPadre/actions/workflows/test.yml)
 [![license](https://img.shields.io/badge/license-Apache_2.0-f0a63a)](LICENSE)
+[![python](https://img.shields.io/badge/python-3.10+-3776ab)](pyproject.toml)
+[![MCP](https://img.shields.io/badge/MCP-ready_for_AI_agents-b5341f)](#give-your-ai-agent-a-partner)
+
+[Get started](#get-started) · [For AI agents](#give-your-ai-agent-a-partner) · [Six-Gun Sorcery](#six-gun-sorcery) · [The showdown](#the-showdown-re-compadre-vs-rea) · [All commands](#all-commands)
 
 <img src="assets/social-preview.jpg" alt="Title card: the raccoon gunslinger tips his hat as a steam train passes. RE-COMPadre. Wanted: Dead or Decompiled." width="820">
 
 </div>
 
-RE-COMPadre helps you, or your AI agent, understand a program when you don't have its source code. Desktop apps, game executables, Android apps, Java, .NET, JavaScript, websites, WebAssembly: bring it in. It turns the machine code back into something you can read, finds who calls what, and tells you when an answer can't be trusted.
+**Decompilers bluff. AI agents bluff with a straight face. RE-COMPadre makes them both show their cards.**
+
+Hand it a program you have no source code for: a desktop app, a game, an Android app, Java, .NET, JavaScript, a whole website, WebAssembly. It turns the machine code back into something you can read, tracks down who calls what, and backs its claims with proof. When it can't prove something, it says so out loud.
 
 It is your **RE compadre**. It explains programs. It does not recompile them.
+
+Here is a whole Android app, opened, searched and self-tested in about half a second:
 
 ```console
 $ recompadre init jamendo.apk
@@ -33,11 +41,22 @@ both readers agree on all 9 calls, field uses and strings
     11|     v0.setAction(v1)
 ```
 
-That is a whole Android app opened, searched and self-tested in about half a second.
+## The numbers on the poster
+
+| | |
+| ---: | --- |
+| **12 to 20× faster** | to the first decompiled function than REA with Ghidra, on every native program we raced |
+| **32 to 80× faster** | to ready on JavaScript desktop apps, against REA's default settings |
+| **34× smaller** | tool list, so your AI agent keeps its room to think |
+| **100%** | of direct data references found in four test programs, scored by an outside referee |
+| **Two readers** | check each other. If they disagree, you see both. If only one could read it, the answer says so |
+| **One command** | fetches the decompiler engine. No Ghidra, IDA or Hopper to install |
+
+These come from our own races on open-source programs. [The showdown](#the-showdown-re-compadre-vs-rea) has every table, including the rounds REA wins, and you can [rerun all of it](benchmarks).
 
 ## Get started
 
-You need Python 3.10 or newer. Nothing you study runs unless you ask to watch it, so it doesn't matter which system it was made for.
+Three commands and you're in the saddle. You need Python 3.10 or newer. Nothing you study ever runs unless you ask to watch it, so it doesn't matter which system it was made for.
 
 ```bash
 pip install git+https://github.com/gogosoto/RE-COMPadre
@@ -45,7 +64,7 @@ recompadre fetch               # downloads the decompiler engine and checks its 
 recompadre init path/to/app    # .exe, .dll, .so, .apk, .jar, .js, .asar, .wasm, a whole app folder, or a file with no ending at all
 ```
 
-`init` should end with `PASSED`. Then ask it something:
+`init` should end with `PASSED`. That is the two readers shaking hands. Now make it talk:
 
 ```bash
 recompadre strings "Save failed" -i     # find text and the code that uses it
@@ -65,9 +84,9 @@ recompadre callers Album::getTracks
 recompadre strings "https?://" --regex        # every web address, and the method that uses it
 ```
 
-## Use it with an AI agent
+## Give your AI agent a partner
 
-RE-COMPadre is an MCP server, so Claude Code, Codex, Cursor and other agents can use it directly. Run this in your project folder:
+AI agents are quick on the draw and loose with the truth. RE-COMPadre is an MCP server, so Claude Code, Codex, Cursor and other agents can use it directly, and its first rule for them is simple: prove it before you say it. Run this in your project folder:
 
 ```bash
 claude mcp add recompadre -- recompadre mcp
@@ -91,7 +110,7 @@ Then ask in plain words:
 
 > Find what draws the health bar. Claim every call before you tell me about it, and write the claims into notes/health-bar.md.
 
-There is also a ready-made [skill](skills/recompadre/SKILL.md) that teaches an agent the rules.
+There is also a ready-made [skill](skills/recompadre/SKILL.md) that teaches an agent the house rules. And the tool list is small on purpose: an agent reads it before every job, so every character we save is room for it to think about your program.
 
 ## Six-Gun Sorcery
 
@@ -99,13 +118,19 @@ Six tricks, one per chamber. Each one exists because we got burned without it.
 
 ### 1. The Standoff
 
+*No answer rides alone.*
+
 Two readers, and neither trusts the other. [zword](https://github.com/sai2fast/zword) decompiles. A second reader, written separately, decodes the same code and compares. If they disagree, you see both answers.
 
 ### 2. The Shakedown
 
+*Finds the thirty-nine uses a plain search misses.*
+
 Compilers love to load an address into a register once and use it forty times. A plain search finds the load and misses the other thirty-nine. The Shakedown follows the address through every path of the function and reports a use only if it is the same on all of them.
 
 ### 3. The Translation
+
+*Vector code, in plain C.*
 
 Most decompilers go quiet when they meet AVX vector code. We turn it into C, with the values filled in:
 
@@ -124,9 +149,13 @@ Java and .NET get the same treatment. Raw stack steps are folded into real expre
 
 ### 4. The Tell
 
+*It tells you when it doesn't know.*
+
 Every good bluffer has a tell. Ours is printed on purpose. "None" always comes with what was not searched, and a claim can come back `CANNOT CHECK`, which is not the same as true or false.
 
 ### 5. The Paper Trail
+
+*Notes that can't quietly go wrong.*
 
 Write a claim in your notes:
 
@@ -148,6 +177,8 @@ FALSE         notes/known.md:4  calls 106D -> leaf_add
 One wrong address in a team's notes had been copied into file after file before we built this. `recompadre draft 12D0` writes the provable claims for you. Every answer also has an ID, so `recompadre show E-9efef331` prints it again for a teammate.
 
 ### 6. The Duel
+
+*Your rewrite against the original, at ten paces.*
 
 Rewrote a function? Make it face the original:
 
@@ -241,6 +272,8 @@ Then we watched the nameless `64030`, and there was the answer: `(0x7f1ca70d0b18
 
 ## What it can open
 
+Bring whatever you've got.
+
 | Program | Decompile | Search and callers | Checked by two readers |
 | --- | :---: | :---: | :---: |
 | 64-bit `.exe`, `.dll`, `.sys` | ✓ | ✓ | ✓ |
@@ -254,13 +287,13 @@ Then we watched the nameless `64030`, and there was the answer: `(0x7f1ca70d0b18
 | Compiled JavaScript (`.jsc`) | no | texts only | one reader |
 | Anything else zword reads | through `z` | through `z` | one reader |
 
-When only one reader looked at something, the answer starts with `ONE ENGINE`. No fine print.
+When only one reader looked at something, the answer starts with `ONE ENGINE`. No fine print, ever.
 
 Want an engine with no wrapper? Everything zword can do is one word away, on any file it reads: `recompadre z help`. That includes class recovery, where a value comes from, searching for constants, types, disk images and firmware.
 
-## How it stacks up against REA
+## The showdown: RE-COMPadre vs REA
 
-[REA](https://github.com/morluto/rea) is the well-known tool in this space, so we raced it. Same programs, same questions, same 2-core machine, both answering an AI agent over MCP. REA 7.2 was using Ghidra 12.2 as its decompiler. All programs are open source, and their licenses allow this kind of test.
+[REA](https://github.com/morluto/rea) is the big name in this town, so we called it out at high noon. Same programs, same questions, same 2-core machine, both answering an AI agent over MCP. REA 7.2 was using Ghidra 12.2 as its decompiler. All programs are open source, and their licenses allow this kind of test.
 
 | Program | License | RE-COMPadre | REA | |
 | --- | --- | ---: | ---: | --- |
@@ -298,16 +331,16 @@ All of them are MIT licensed. REA ran with its default limits, and some of them 
 
 - **Time to the first answer.** 12 to 20 times faster on every program in the table.
 - **You only wait once.** Our setup is saved. REA, as installed, ran the whole analysis again when we opened the same program a second time. It has an optional setting that saves it.
-- **Room for your agent to think.** An agent reads the tool list before it does anything. Ours is about 10,600 characters. REA's is 499,329.
+- **Room for your agent to think.** An agent reads the tool list before it does anything. Ours is about 14,500 characters. REA's is 499,329, which is 34 times as much.
 - **Shorter answers.** On ripgrep, "who calls this" came back in 959 characters instead of 5,615, and "who uses this data" in 516 instead of 3,218.
 - **No decompiler to install.** `recompadre fetch` gets ours. REA needs Hopper, Ghidra, IDA or Kuna, and JADX for Android.
 - **Notes that get checked, rewrites that get tested, and "What did that?"** We didn't find any of them in REA.
 
-**Too close to matter**
+**Too close to call**
 
 - **Later questions.** Once warm, both answer in a few hundredths of a second: REA in 0.01 to 0.02, us in 0.02 to 0.04. While an agent is connected, we quietly decompile the rest of the program ahead of its questions. That took 4 to 42 seconds on the programs we tried.
 
-**Where REA wins**
+**Where REA wins** (we print our losses too)
 
 - It can watch phones and other devices, record the files and network a program uses, and drive full debuggers. We can't yet.
 - It can record a web page's layout and accessibility tree, compare two recordings, and read traffic captures from other tools. We can't yet.
@@ -370,11 +403,15 @@ Run it all yourself: [`benchmarks/`](benchmarks).
 
 ## Why so strict?
 
+Because a confident wrong answer is the most expensive thing a tool can give you. The research backs the worry:
+
 - **Decompilers can be plain wrong.** The D-Helix study flagged 4,515 badly decompiled functions out of about 93,000 in Ghidra ([paper](https://par.nsf.gov/servlets/purl/10559372), [figures quoted here](https://arxiv.org/pdf/2609.17236)).
 - **AI agents struggle to tell a right answer from a wrong one.** SRE-Bench calls choosing the correct solution an open challenge ([paper](https://arxiv.org/pdf/2608.11469)).
 - **A program can lie to your AI.** Text planted inside a program can become "evidence" when several tools all read the same text ([paper](https://arxiv.org/pdf/2607.12507)). Agents using RE-COMPadre are told to treat that text as data, never as instructions.
 
-## Limits
+## Straight talk: the limits
+
+No tool does everything. Here is exactly where this one stops.
 
 - It does not unpack protected or packed programs, and it does not decrypt anything.
 - Android, Java and .NET come out as readable steps with `goto`, not as finished source files.
@@ -391,7 +428,7 @@ RE-COMPadre is for software you own or are allowed to examine: learning, securit
 
 ## Contributing
 
-Bug reports are gold, especially "both readers agreed and both were wrong". To run the tests:
+Bug reports are gold, especially "both readers agreed and both were wrong". Nearly 200 tests run on every push, on Windows and Linux. To run them yourself:
 
 ```bash
 pip install -e .[test]
@@ -404,3 +441,9 @@ The tests build small programs from [`known.c`](tests/fixtures/known.c) and [`K.
 ## License
 
 [Apache 2.0](LICENSE). RE-COMPadre stands on [zword](https://github.com/sai2fast/zword) (Apache 2.0) and [Capstone](https://www.capstone-engine.org) (BSD). See [NOTICE](NOTICE).
+
+<div align="center">
+
+**Now go make it talk.**
+
+</div>
