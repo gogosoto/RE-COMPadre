@@ -72,9 +72,44 @@ The capstone.dll row in the main README comes from an earlier run (96.6 s for RE
 
 `recompadre selftest --sample 1500` also compares our reader with zword's on each program. All of them agreed on every call, field use and string.
 
+### JavaScript
+
+24 December 2026, RE-COMPadre 0.4.0, same machine.
+
+**Are the calls right?** We squashed open-source code with real bundlers, hid the source maps from the tool, and let TypeScript 5's own compiler read the originals and say where each call leads. "Known" is how many calls TypeScript could settle. "Resolved" is how many of those we claim to know. We left the rest open, except for 245 calls in the webpack rows that we resolved but could not score, because the source map did not lead back from the function we named.
+
+| Code | Bundler | Files found | Known | Resolved | Right |
+| --- | --- | ---: | ---: | ---: | ---: |
+| three.js | webpack 5, one module per file | 384 of 384 | 4,100 | 3,259 | 3,259 |
+| three.js | webpack 5, joined | no borders kept | 4,095 | 3,261 | 3,261 |
+| three.js | esbuild | no borders kept | 4,390 | 3,637 | 3,637 |
+| RxJS | esbuild | no borders kept | 1,053 | 717 | 717 |
+| Express 4 and its packages | webpack 5 | 150 of 150 | 390 | 185 | 185 |
+| Express 4 and its packages | esbuild | 144 of 144 | 672 | 534 | 534 |
+
+The script itself reports 9 of these as wrong. We read all 9 by hand: the bundler had pasted a small function into its caller, so the call in the squashed file really does go where we say. The entry file we wrote for each test is not counted. Browserify's map of Express is too coarse to score calls (18 known), so it is left out; its 163 modules were all listed.
+
+**Does the readable form keep its meaning?** We took 2,800 random functions from three.js, Express and the Monaco editor, squashed our readable version again with terser, and did the same to the original. 2,744 came out identical. In the other 56 terser had chosen another spelling of the same logic, or put `!` before a function whose result nobody uses. We compared those by structure and by eye. None was invalid.
+
+**Time.** RE-COMPadre is all of `init`, self-test included. REA is `analyze-javascript-application`, in its full mode and in its lighter `structure-only` mode.
+
+| App | Size of the code | RE-COMPadre | REA | REA, structure only |
+| --- | ---: | ---: | ---: | ---: |
+| Electron API Demos, packed | 0.4 MB | 0.2 s | 6.5 s | 3.6 s |
+| OpenMTP | 1.1 MB | 0.6 s | 28.5 s | 9.5 s |
+| Lepton | 3.4 MB | 1.5 s | 119.0 s | 51.1 s |
+| mermaid.min.js | 2.7 MB | 5.3 s | gave up after 27.5 s, 0 findings | gave up after 26.9 s, 0 findings |
+| VS Code's workbench.js | 16.2 MB | 23.4 s | skipped, 0 files parsed | skipped, 0 files parsed |
+
+REA was run with its default limits. It names the limit it hits, and some can be raised. In full mode it also follows values through the code in more ways than we do. VS Code needed 1.8 GB of memory at most in our tool.
+
+In Electron API Demos the page sends 12 messages to the system side. We joined all 12 to their handlers. REA called all 12 ambiguous and joined none.
+
+**WebAssembly.** Our reader and zword agreed on every one of 211,319 instructions in 450 random functions of openjpeg.wasm, webp_codec.wasm and evmole_bg.wasm: place, size, and the target of each call.
+
 ### Where the programs come from
 
-capstone.dll `76958e18380023a68fd1714fa2e01c594cc6db1955a07ad6937b66e66dc5d6c3` (capstone 5.0.9 wheel, BSD). OpenBLAS `860d95b1c38e637ce4509f5fa24fbf2a98ba8696f9f3d28bf184bee74ad9a325` (numpy 2.3.4 wheel, BSD). rg.exe from the ripgrep 14.1.0 wheel (MIT or Unlicense). SDL2.dll from pysdl2-dll 2.32.10 (zlib). esbuild.exe from @esbuild/win32-x64 0.28.2 (MIT). The apps come from Androguard's test data: Jamendo (Apache-2.0) and A2DP Volume (GPL-3.0). REA is MIT and Ghidra is Apache-2.0. None of these files are included in this repository.
+capstone.dll `76958e18380023a68fd1714fa2e01c594cc6db1955a07ad6937b66e66dc5d6c3` (capstone 5.0.9 wheel, BSD). OpenBLAS `860d95b1c38e637ce4509f5fa24fbf2a98ba8696f9f3d28bf184bee74ad9a325` (numpy 2.3.4 wheel, BSD). rg.exe from the ripgrep 14.1.0 wheel (MIT or Unlicense). SDL2.dll from pysdl2-dll 2.32.10 (zlib). esbuild.exe from @esbuild/win32-x64 0.28.2 (MIT). The apps come from Androguard's test data: Jamendo (Apache-2.0) and A2DP Volume (GPL-3.0). Electron API Demos, Lepton, OpenMTP, Mermaid 13 and code-server 4.117 (which ships VS Code's workbench.js) are MIT, as are three.js, RxJS, Express and Monaco. REA is MIT and Ghidra is Apache-2.0. None of these files are included in this repository.
 
 ## Run it
 
@@ -84,4 +119,6 @@ analyzeHeadless ghidra-project p -import capstone.dll -scriptPath benchmarks -po
 python benchmarks/compare.py capstone.dll ghidra.txt --zword
 python benchmarks/agent_session.py capstone.dll CODE_RVA DATA_RVA
 python benchmarks/app_referees.py app.apk library.jar
+node benchmarks/javascript/referee.js entry.js truth.json     # needs: npm i typescript@5
+python benchmarks/javascript/score.py bundle.js truth.json     # with bundle.js.map beside it
 ```

@@ -13,7 +13,7 @@
 
 </div>
 
-RE-COMPadre helps you, or your AI agent, understand a program when you don't have its source code. Desktop apps, game executables, Android apps, Java, .NET, WebAssembly: bring us the binary. It turns the machine code back into something you can read, finds who calls what, and tells you when an answer can't be trusted.
+RE-COMPadre helps you, or your AI agent, understand a program when you don't have its source code. Desktop apps, game executables, Android apps, Java, .NET, JavaScript, websites, WebAssembly: bring it in. It turns the machine code back into something you can read, finds who calls what, and tells you when an answer can't be trusted.
 
 It is your **RE compadre**. It explains programs. It does not recompile them.
 
@@ -40,7 +40,7 @@ You need Python 3.10 or newer. Nothing you study runs unless you ask to watch it
 ```bash
 pip install git+https://github.com/gogosoto/RE-COMPadre
 recompadre fetch               # downloads the decompiler engine and checks its fingerprint
-recompadre init path/to/app    # .exe, .dll, .so, .apk, .jar, .wasm, or a file with no ending at all
+recompadre init path/to/app    # .exe, .dll, .so, .apk, .jar, .js, .asar, .wasm, a whole app folder, or a file with no ending at all
 ```
 
 `init` should end with `PASSED`. Then ask it something:
@@ -155,6 +155,50 @@ $ recompadre same mix rewrite:mix_bad -a i32,i32 --returns i32
 
 Both versions run in an emulator on many inputs, including the nasty ones. In our tests it caught a planted bug that only shows up when a number is 0x80000000 or more.
 
+## The Unmasking
+
+Apps like Discord, Slack and VS Code are JavaScript in a trench coat. So is every website. The code ships squashed: thousands of files glued into one, every name cut down to a letter. We take the coat off:
+
+```bash
+recompadre init "C:/Apps/Tiny Notes"        # an app folder, .asar, .js, .html, or a browser extension
+recompadre map                              # where it starts, its windows, messages, pages, web addresses
+recompadre path in_addEventListener_click electron::clipboard.writeText
+recompadre save taken-apart                 # the original files, split up again and tidied
+```
+
+```console
+3 step(s), the shortest:
+  ui/index.html#1::in_addEventListener_click
+    at 1:81: calls preload.js::copy  (given to the page by a preload script)
+    at 4:22: sends the message "clipboard:copy" to main.js::copyText
+    at 6:53: calls electron::clipboard.writeText
+```
+
+One click, followed from the page, through the message, to the system.
+
+- **It splits bundles by itself.** webpack, esbuild, Browserify, Metro, Parcel and Turbopack. No other tool to install.
+- **It follows names, not spelling.** `n("cart", c)` comes with a note: `n is src/disk.js::save`. When a name could mean two things, we say so instead of picking one.
+- **TypeScript was the judge.** We squashed three.js, RxJS and Express, hid the maps, and claimed to know where 11,593 calls go. [All of them were right.](benchmarks#javascript)
+- **Readable means the same.** Every call, text and write is counted before and after. If one is missing, you get the original text and a warning.
+- **`diff` ignores squashed names**, so two versions can be compared even when every letter changed.
+
+### Live pages
+
+```bash
+recompadre watch --page https://example.com                        # what it loads and sends, and which function did it
+recompadre watch --page https://example.com --did-that --do "click #buy"
+recompadre watch --page https://example.com checkout               # what went in, and who called it
+recompadre watch --port 9222                                       # join an Electron app, a browser, or Node.js
+```
+
+```console
+  POST https://shop.example/api/checkout  200  fetch  sends {user, sum}
+      sent by app.js::v at app.js:1:1087
+      called from app.js::in_addEventListener_click at app.js:1:1297
+```
+
+It uses the Chrome, Edge or Chromium you already have, with an empty profile that is deleted afterwards. A browser you were already using is only joined when you ask, and it stays open. Steps can click, type, press keys, wait, and open addresses. They refuse to type passwords, codes and card numbers, and the values of cookies and saved data are never shown. The same lock applies: agents can't open or click anything until you type `recompadre config live on`.
+
 ## The Stakeout
 
 Some secrets only come out when the program is running. This part is optional, and it is built on [Frida](https://frida.re):
@@ -203,7 +247,9 @@ Then we watched the nameless `64030`, and there was the answer: `(0x7f1ca70d0b18
 | Java `.jar` and `.class` | ✓ | ✓ | ✓ |
 | .NET `.exe` and `.dll` | ✓ | ✓ | ✓ |
 | macOS, ARM and 32-bit programs | ✓ | ✓ | one reader |
-| WebAssembly | ✓ | list only | one reader |
+| JavaScript: apps, websites, extensions | ✓ | ✓ | ✓ |
+| WebAssembly | ✓ | ✓ | ✓ |
+| Compiled JavaScript (`.jsc`) | no | texts only | one reader |
 | Anything else zword reads | through `z` | through `z` | one reader |
 
 When only one reader looked at something, the answer starts with `ONE ENGINE`. No fine print.
@@ -234,6 +280,18 @@ Android, Java and .NET programs are quicker still. REA needs a separate JADX pro
 | Commons Lang `.jar` (0.7 MB) | Apache-2.0 | 0.8 s | 18,262 |
 | Python.NET `.dll` (0.5 MB) | MIT | 0.5 s | 16,885 |
 
+JavaScript apps, from "here is the folder" to ready:
+
+| App | Code | RE-COMPadre | REA | |
+| --- | ---: | ---: | ---: | --- |
+| Electron API Demos | 0.4 MB | **0.2 s** | 6.5 s | 32x faster |
+| OpenMTP | 1.1 MB | **0.6 s** | 28 s | 45x faster |
+| Lepton | 3.4 MB | **1.5 s** | 119 s | 80x faster |
+| Mermaid, squashed | 2.7 MB | **5.3 s** | gave up | |
+| VS Code's editor, squashed | 16 MB | **23 s** | skipped it | |
+
+All of them are MIT licensed. REA ran with its default limits, and some of them can be raised. Its lighter mode took 3.6, 9.5 and 51 seconds on the first three. In its full mode it follows values through the code in more ways than we do.
+
 **Where we win**
 
 - **Time to the first answer.** 12 to 20 times faster on every program in the table.
@@ -250,7 +308,7 @@ Android, Java and .NET programs are quicker still. REA needs a separate JADX pro
 **Where REA wins**
 
 - It can watch phones and other devices, record the files and network a program uses, and drive full debuggers. We can't yet.
-- It covers JavaScript apps and websites.
+- It can record a web page's layout and accessibility tree, compare two recordings, and read traffic captures from other tools. We can't yet.
 - Ghidra works out more types and parameters during that long wait.
 
 ### Finding every reference
@@ -278,7 +336,9 @@ Run it all yourself: [`benchmarks/`](benchmarks).
 | `asm ADDR` or `asm LO-HI` | raw instructions |
 | `xrefs ADDR` | everything that reads, writes, calls or points at something |
 | `callers ADDR`, `callees ADDR` | calls in and out |
-| `path A B` | shortest call path (`--indirect` follows callbacks) |
+| `path A B` | shortest call path (`--indirect` follows callbacks); in JavaScript also across messages |
+| `map [TEXT]` | JavaScript: start, windows, messages, pages, addresses. WebAssembly: imports and exports |
+| `save DIR` | JavaScript: write the original files, split and tidied, to a new folder |
 | `at ADDR` | what is this address? |
 | `functions TEXT`, `strings TEXT`, `imports TEXT` | search names, text, imported functions |
 | `find "48 8B ?? 05"` | search for bytes |
@@ -287,6 +347,7 @@ Run it all yourself: [`benchmarks/`](benchmarks).
 | `notes ADDR` | what your notes already say about it |
 | `audit` | what the program needs from outside, and what you have covered |
 | `watch`, `programs` | see it run (needs Frida); `programs` lists what is running |
+| `watch --page`, `watch --port` | see a web page, Electron app or Node.js program run (needs a browser, not Frida) |
 | `z COMMAND FILE` | any zword command, on any file |
 
 | Prove and keep | |
@@ -303,7 +364,7 @@ Run it all yourself: [`benchmarks/`](benchmarks).
 | `config notes DIR`, `config source DIR` | where your notes and your own code are |
 | `config live on` or `off` | may AI agents watch programs from this project? |
 
-`asm`, `path`, `at`, `find`, `bytes`, `run`, `same`, `diff`, `port`, `name`, `audit` and `watch` work on native code by address or name. `recompadre.json` holds fingerprints and names, and is safe to commit. `.recompadre/` is a local cache.
+`asm`, `at`, `find`, `bytes`, `run`, `same`, `diff`, `port`, `name`, `audit` and `watch` work on native code by address or name. `at FILE:LINE:COLUMN` and `diff` also work on JavaScript. `recompadre.json` holds fingerprints and names, and is safe to commit. `.recompadre/` is a local cache.
 
 ## Why so strict?
 
@@ -315,10 +376,12 @@ Run it all yourself: [`benchmarks/`](benchmarks).
 
 - It does not unpack protected or packed programs, and it does not decrypt anything.
 - Android, Java and .NET come out as readable steps with `goto`, not as finished source files.
+- JavaScript keeps its squashed names unless a source map or an export gives the real ones. Bundles from Rollup keep no file borders, so their functions are listed under one file. Deliberately scrambled code is laid out, not unscrambled.
+- A 16 MB JavaScript file needs about 2 GB of memory the first time.
 - Virtual calls, reflection and calls made through memory can't all be followed. They are counted or named as a limit, not guessed.
 - Two readers agreeing is strong evidence, not proof. They read the same bytes.
 - Emulation uses one engine and stops at instructions it can't model.
-- This is version 0.3. Expect rough edges, and please [report them](https://github.com/gogosoto/RE-COMPadre/issues).
+- This is version 0.4. Expect rough edges, and please [report them](https://github.com/gogosoto/RE-COMPadre/issues).
 
 ## Use it legally
 
