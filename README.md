@@ -13,7 +13,7 @@
 [![python](https://img.shields.io/badge/python-3.10+-3776ab)](pyproject.toml)
 [![MCP](https://img.shields.io/badge/MCP-ready_for_AI_agents-b5341f)](#give-your-ai-agent-a-partner)
 
-[Get started](#get-started) · [For AI agents](#give-your-ai-agent-a-partner) · [Six-Gun Sorcery](#six-gun-sorcery) · [The showdown](#the-showdown-re-compadre-vs-rea) · [All commands](#all-commands)
+[Get started](#get-started) · [Manual](docs/MANUAL.md) · [Agent guide](docs/MCP.md) · [For AI agents](#give-your-ai-agent-a-partner) · [Six-Gun Sorcery](#six-gun-sorcery) · [The showdown](#the-showdown-re-compadre-vs-rea) · [All commands](#all-commands)
 
 <img src="assets/social-preview.jpg" alt="Title card: the raccoon gunslinger tips his hat as a steam train passes. RE-COMPadre. Wanted: Dead or Decompiled." width="820">
 
@@ -75,6 +75,8 @@ recompadre run 12D0 2 3                 # what does it return for 2 and 3? (emul
 recompadre claim "calls 1040 -> Sleep"  # is this true?
 ```
 
+The full guide is the **[manual](docs/MANUAL.md)**: every command, with examples.
+
 In native programs, addresses are hex. Short (`12D0`) or full (`0x1400012D0`) both work, and so do names. In Android, Java and .NET programs, use names:
 
 ```bash
@@ -110,7 +112,7 @@ Then ask in plain words:
 
 > Find what draws the health bar. Claim every call before you tell me about it, and write the claims into notes/health-bar.md.
 
-There is also a ready-made [skill](skills/recompadre/SKILL.md) that teaches an agent the house rules. And the tool list is small on purpose: an agent reads it before every job, so every character we save is room for it to think about your program.
+The **[agent guide](docs/MCP.md)** has the setup for each agent, every tool, and the protocol for building your own. There is also a ready-made [skill](skills/recompadre/SKILL.md) that teaches an agent the house rules. And the tool list is small on purpose: an agent reads it before every job, so every character we save is room for it to think about your program.
 
 ## Six-Gun Sorcery
 
