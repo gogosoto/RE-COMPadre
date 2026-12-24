@@ -569,12 +569,10 @@
     "last": {
       "date": "2026-12-24",
       "method": 1,
-      "scope": "split-tail-jumps",
+      "scope": "gaps-part1-captures",
       "result": "passed",
       "verifier": "none needed",
-      "tools": [
-        "fuzz"
-      ]
+      "tools": []
     }
   }
 }
