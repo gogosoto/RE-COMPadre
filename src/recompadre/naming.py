@@ -42,6 +42,8 @@ class Names:
         with open(p, encoding="utf-8") as f:
             j = json.load(f)
         self.uses = {int(f, 16): v for f, v in j["uses"].items()}
+        for a in {a for v in self.uses.values() for a in v} - self.texts.keys():   # a text that begins inside a longer run of letters: found while the names were worked out, so not in the list above when they are read back
+            self.texts[a] = self.text(a) or ""
         self.names = {int(f, 16): tuple(v) for f, v in j["names"].items()}
         for f, n in c.names.items():
             saved = c.cfg.get("names", {}).get(f"{f:x}")

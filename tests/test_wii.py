@@ -173,6 +173,8 @@ def test_save_writes_the_whole_game(game, s, sym, tmp_path):
     assert f"{sym['leaf_add']:X}\tcall" in (out / "calls.tsv").read_text()
     assert "wii-known-string" in (out / "strings.tsv").read_text()
     assert "already has something in it" in ask("save", out)
+    assert "saved to" in ask("save", tmp_path / "again")                               # a second time, the names come from the kept list: same files
+    assert sorted(x.name for x in (out / "code").rglob("*.c")) == sorted(x.name for x in (tmp_path / "again" / "code").rglob("*.c"))
 
 
 def test_disc_images_are_refused(tmp_path):

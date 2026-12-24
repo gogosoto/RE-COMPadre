@@ -50,6 +50,20 @@ def test_names_come_from_class_tables_and_messages(tmp_path):
         os.chdir(old)
 
 
+def test_a_text_inside_a_longer_run_survives_the_kept_list(tmp_path):
+    """the names are worked out once and kept. A text that starts one byte into a run of letters must still be there the second time"""
+    old = os.getcwd()
+    try:
+        # the function reads a pointer, and the pointer leads one byte into the run "xThe only text here"
+        opened(tmp_path, hand([0x48000011, 0x4E800020, 0, 0, 0x3C608000, 0x80635000, 0x4E800020], struct.pack(">I", D + 0x11) + bytes(12) + b"xThe only text here\0".ljust(0x20, b"\0")))
+        for folder in ("first", "second"):                                         # the second save reads the kept names
+            assert "saved to" in ask("save", tmp_path / folder)
+            (file,) = (tmp_path / folder / "code").rglob("about_*.c")
+            assert '// Text it uses: "The only text here"' in file.read_text()
+    finally:
+        os.chdir(old)
+
+
 def test_plain_c_keeps_the_meaning(tmp_path):
     old = os.getcwd()
     try:
