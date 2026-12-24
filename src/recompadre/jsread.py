@@ -468,7 +468,6 @@ class Printer:
                 last = self.src[c.end_byte - 1:c.end_byte].decode("latin1")
 
     def F(self, n):
-        t = n.type
         b = n.child_by_field_name("body")
         for c in n.children:
             if c == b:

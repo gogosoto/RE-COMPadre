@@ -164,5 +164,8 @@ def test_a_joined_browser_is_left_open(here, site):
         t = ask("watch", "--port", b.port, "--seconds", "0", "--do", f"open {site}")
         assert "joined" in t and "app.js" in t and "stays as it is" in t
         assert b.p.poll() is None and any(site in x["url"] for x in web._json(b.port, "list"))
+        n = len(web._json(b.port, "list"))
+        t = ask("watch", "--port", b.port, "--page", site, "--seconds", "0")        # a new tab, so nothing the person has open is replaced
+        assert "app.js" in t and len(web._json(b.port, "list")) == n + 1
     finally:
         assert b.close()

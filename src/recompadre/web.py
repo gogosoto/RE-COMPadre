@@ -158,7 +158,7 @@ def find():
 def _json(port, what):
     op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
-        with op.open(f"http://127.0.0.1:{int(port)}/json/{what}", timeout=5) as r:
+        with op.open(urllib.request.Request(f"http://127.0.0.1:{int(port)}/json/{what}", method="PUT" if what.startswith("new") else "GET"), timeout=5) as r:
             return json.loads(r.read(LIMIT))
     except (OSError, ValueError):
         raise Fail(f"nothing that can be joined listens on port {port}. Start the browser or app with --remote-debugging-port={port}, or Node.js with --inspect={port}")
@@ -213,7 +213,7 @@ class Own:
 # ---------------------------------------------------------------------------- names for places in scripts
 class Script:
     def __init__(self, p, session):
-        self.id, self.url, self.session, self.line, self.col, self.src, self.model, self.size = p["scriptId"], p.get("url", ""), session, p.get("startLine", 0), p.get("startColumn", 0), None, None, p.get("length", 0)
+        self.id, self.url, self.session, self.line, self.col, self.src = p["scriptId"], p.get("url", ""), session, p.get("startLine", 0), p.get("startColumn", 0), None
 
     @property
     def name(self):
@@ -226,7 +226,7 @@ class Names:
 
     def __init__(self, src, name, project):
         b = src.encode("utf-8", "surrogatepass")
-        self.b, self.lines, self.fns, self.params = b, [0] + [m.end() for m in re.finditer(rb"\n", b)], [], {}
+        self.b, self.lines, self.fns = b, [0] + [m.end() for m in re.finditer(rb"\n", b)], []
         self.known = False
         if project is not None:
             h = hashlib.sha256(b).digest()
@@ -276,7 +276,7 @@ class Watch:
     def __init__(self, project=None, page=None, port=None, tab=None, funcs=(), did_that=False, hidden=False, steps=()):
         self.project, self.own, self.gone, self.pid, self.did_that = project, None, None, None, did_that
         self.lock, self.scripts, self.requests, self.order, self.logs, self.runs, self.sockets = threading.RLock(), {}, {}, [], [], {}, {}
-        self.waiting, self.quiet, self.base, self.last, self.loaded, self.notes, self.stops, self.done, self.sessions = set(), {}, did_that, time.time(), False, [], {}, [], [None]
+        self.waiting, self.quiet, self.base, self.last, self.loaded, self.notes, self.done = set(), {}, did_that, time.time(), False, [], []
         self.binding, self.names, self.funcs = "rc" + os.urandom(8).hex(), {}, list(funcs)
         if page is not None and not re.match(r"https?://", page):
             raise Fail("--page takes a web address that starts with http:// or https://")
@@ -285,8 +285,9 @@ class Watch:
                 self.own = Own(hidden)
                 port = self.own.port
                 self.pid = self.own.p.pid
-            t = [x for x in _json(port, "list") if x.get("type") in ("page", "node", "webview") and not x.get("url", "").startswith("devtools:") and "webSocketDebuggerUrl" in x]
-            if tab:
+            new = None if self.own or page is None else _json(port, "new?about:blank").get("id")       # never replace a page that the person has open
+            t = [x for x in _json(port, "list") if (new is None or x.get("id") == new) and x.get("type") in ("page", "node", "webview") and not x.get("url", "").startswith("devtools:") and "webSocketDebuggerUrl" in x]
+            if tab and new is None:
                 t = [x for x in t if tab.lower() in (x.get("url", "") + " " + x.get("title", "")).lower()]
             if not t or len(t) > 1 and not self.own:
                 raise Fail(("more than one page is open; choose with --tab TEXT:\n" if t else "no open page matches. Open are:\n") + "\n".join(f"  {clean(hide(x.get('url', '')))[:120]}  {clean(x.get('title', ''))[:60]}" for x in (t or _json(port, "list"))[:20]))
@@ -376,7 +377,6 @@ class Watch:
                     self.link.post("Debugger.removeBreakpoint", r["session"], breakpointId=r["bp"])
                     r["bp"] = None
             elif m == "Target.attachedToTarget" and p["targetInfo"]["type"] in ("iframe", "worker", "service_worker", "shared_worker"):
-                self.sessions.append(p["sessionId"])
                 threading.Thread(target=self._enable, args=(p["sessionId"],), daemon=True).start()
 
     def settle(self, most=8):

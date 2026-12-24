@@ -9,7 +9,7 @@ import threading
 from . import __version__, live
 from .claims import SYNTAX
 from .cli import execute
-from .plain import kind_of
+from .plain import Plain, kind_of
 from .project import Project
 from .session import Session
 from .util import Fail
@@ -120,7 +120,10 @@ def warm_up(started):
     """later answers are read from disk instead of being worked out while the agent waits"""
     with contextlib.suppress(Fail, OSError, ValueError, KeyError):                  # only speed is lost
         pr = Project.find()
-        p = Session(pr).z.sweep() if kind_of(pr.target()[1])[0] == "strict" else None
+        kind = kind_of(pr.target()[1])[0]
+        if kind == "js":
+            Plain(pr).code                                       # stays in memory for every later question
+        p = Session(pr).z.sweep() if kind == "strict" else None
         if p:
             started.append(p)
 

@@ -388,9 +388,9 @@
   },
   "security": {
     "last": {
-      "date": "2026-12-23",
+      "date": "2026-12-24",
       "method": 1,
-      "scope": "live-watching",
+      "scope": "javascript",
       "result": "passed",
       "verifier": "none needed",
       "tools": []
