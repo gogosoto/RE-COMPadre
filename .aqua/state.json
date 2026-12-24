@@ -186,28 +186,12 @@
     }
   ],
   "features": {
-    "largeSinceE2E": 1,
+    "largeSinceE2E": 2,
     "lastE2E": {
       "date": "",
       "result": ""
     },
     "queue": [
-      {
-        "id": "javascript-apps-and-websites",
-        "title": "JavaScript apps and websites",
-        "size": "large",
-        "weight": "T2",
-        "spec": "specs/002-javascript",
-        "branch": "main",
-        "base": "5daa36ebc1a27e4437dae84b3a3b1fc260f5e1ee",
-        "screens": [],
-        "steps": {
-          "research": true,
-          "questions": true,
-          "specify": true,
-          "planShown": true
-        }
-      },
       {
         "id": "full-android",
         "title": "Full Android: permissions, resources, signatures, phones over USB, and the REA race",
@@ -330,6 +314,32 @@
           "tests": true
         },
         "date": "2026-12-23"
+      },
+      {
+        "id": "javascript-apps-and-websites",
+        "title": "JavaScript apps and websites",
+        "size": "large",
+        "weight": "T2",
+        "spec": "specs/002-javascript",
+        "branch": "main",
+        "pr": "",
+        "tracker": "",
+        "tests": {
+          "unit": "pass",
+          "smoke": "pass",
+          "e2e": "not set up"
+        },
+        "screens": [],
+        "steps": {
+          "research": true,
+          "questions": true,
+          "specify": true,
+          "planShown": true,
+          "securityGate": true,
+          "excessReview": true,
+          "tests": true
+        },
+        "date": "2026-12-23"
       }
     ]
   },
@@ -390,7 +400,7 @@
     "last": {
       "date": "2026-12-24",
       "method": 1,
-      "scope": "javascript",
+      "scope": "javascript-final",
       "result": "passed",
       "verifier": "none needed",
       "tools": []
