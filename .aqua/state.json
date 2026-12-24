@@ -278,7 +278,7 @@
     "queue": [
       {
         "id": "live-join-survives",
-        "title": "Live watching: a program joined twice in a row died once in 12 test runs on Linux (it must never close)",
+        "title": "Live watching: a program joined twice in a row died once in 12 test runs on Linux (it must never close). Also test_the_program_survives_when_we_are_killed: on GitHub it failed once on Linux with Python 3.10 (the program was not in the list yet) and passes here every time",
         "size": "small",
         "weight": "T1",
         "spec": ""
