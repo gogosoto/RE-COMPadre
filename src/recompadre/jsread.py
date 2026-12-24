@@ -533,6 +533,19 @@ def tidy(src, notes=None, base=0, method=False, fold=None):
     return p.out
 
 
+def has_jsx(src):
+    """HTML-like tags inside code. Only the syntax reader understands them, so such a function is shown as it is and not cross-checked"""
+    if b"</" not in src and b"/>" not in src:
+        return False
+    st = [parse(b"({" + src + b"})" if not re.match(rb"(async\s*)?(function|class|\()", src) else b"(" + src + b")").root_node]
+    while st:
+        n = st.pop()
+        if n.type[:4] == "jsx_":
+            return True
+        st += n.named_children
+    return False
+
+
 SOFT = {b"(", b")", b"{", b"}", b";", b",", b"&&", b"||", b"?", b":", b"!", b"[", b"]"}
 
 

@@ -10,6 +10,7 @@ from . import jsfiles, jsread
 from .js import Map
 from .util import Fail, clean
 
+JSX = "it contains JSX (HTML-like tags), which only one of the two readers understands"
 KNOWN = "worked out by following names in the code. `*.save` is a method called save on something that cannot be identified, `?x` a variable whose value is not known"
 
 
@@ -52,8 +53,8 @@ def compare(c, i):
     """[differences between the two readers about calls and texts], how many agree"""
     ai, a, z, s = span(c, i)
     us = around(c, ai, a, z)
-    if any(u.how == "jsx" for u in us):
-        return ["it contains JSX, which only one reader understands"], 0
+    if jsread.has_jsx(s):
+        return [JSX], 0
     try:
         ts = deep(jsread.scan, s)
     except jsread.Lost as e:
@@ -139,7 +140,7 @@ def dec(c, a, say):
         say(f"{m.name}  ({m.id})  {hi - lo:,} bytes")
         diff, same = compare(c, i)
         for d in diff[:8]:
-            say("WARNING: READERS DISAGREE " + d)
+            say("WARNING: " + ("ONE READER: " if d == JSX else "READERS DISAGREE ") + d)
         if not diff:
             say(f"both readers agree on all {same} calls and texts")
         mod = next((q for q in code.j["mods"] if q[5] == i), None)
@@ -159,17 +160,21 @@ def dec(c, a, say):
         def fold(n):
             return top and n.end_byte - n.start_byte > 400
         try:
-            if a.raw and getattr(a, "raw", False) and not srcmap(c, ai):
+            if a.raw and not srcmap(c, ai) or diff == [JSX]:
                 raise jsread.Lost("")
             lines = deep(jsread.tidy, s, notes(c, i), lo, not (mod and mod[4] == "file") and is_method(s), fold)
             lost = [] if top else jsread.check(lines, s)
         except (jsread.Lost, AttributeError, IndexError, TypeError) as e:
-            lines, lost = [], [] if str(e) == "" and a.raw else [str(e) or type(e).__name__]
+            lines, lost = [], [str(e) or type(e).__name__] if str(e) or not isinstance(e, jsread.Lost) else []
         if lost or not lines:
             if lost:
                 say("WARNING: the readable form lost something (" + "; ".join(lost[:3]) + "), so here is the text as it is in the file")
-            t = s.decode("utf-8", "replace")
-            lines = [(lo, t[k:k + 200], "") for k in range(0, min(len(t), a.max * 200), 200)]
+            lines, at = [], lo
+            for ln in s.split(b"\n"):
+                lines += [(at + k, ln[k:k + 200].decode("utf-8", "replace").expandtabs(4), "") for k in range(0, len(ln), 200)] or [(at, "", "")]
+                at += len(ln) + 1
+                if len(lines) > a.max:
+                    break
         elif top:
             say("functions longer than 400 bytes are folded here; ask for each by name")
         say()
@@ -434,6 +439,8 @@ def selftest(c, a, say):
     ms = random.Random(a.seed).sample(range(len(code.methods)), min(a.sample, len(code.methods)))
     mods = {q[5] for q in code.j["mods"]}
     ms = [i for i in ms if i not in mods or code.methods[i].code[2] - code.methods[i].code[1] < 200000]
+    tags = {i for i in ms if jsread.has_jsx(span(c, i)[3])}
+    ms = [i for i in ms if i not in tags]
     agree = lost = 0
     bad = []
     for i in ms:
@@ -446,6 +453,8 @@ def selftest(c, a, say):
             lost += bool(jsread.check(deep(jsread.tidy, s, None, lo, not whole and is_method(s)), s))
         except (jsread.Lost, AttributeError, IndexError, TypeError):
             lost += 1
+    if tags:
+        say(f"NOTE  {len(tags)} random function(s) contain JSX, which only one reader understands. They were not cross-checked, and claims about them come back CANNOT CHECK")
     ok = len(bad) <= len(ms) * 0.02
     say(f"{'PASS' if ok else 'FAIL'}  both readers agree in {len(ms)} random functions  [{agree:,} calls and texts; {len(bad)} differences]")
     for x in bad[:5]:

@@ -4,6 +4,7 @@ A name counts as resolved only when it leads to one declaration that is never gi
 `*.save` is a method called save on something we cannot identify, `?x` is a variable whose value is not known."""
 import bisect
 import functools
+import gc
 import hashlib
 import json
 import os
@@ -50,11 +51,11 @@ class Fn:
 
 class Mod:
     """one original file: an asset, or a part of a bundle"""
-    __slots__ = ("name", "asset", "a", "z", "how", "id", "props", "stars", "whole", "deps", "fn", "group", "cjs")
+    __slots__ = ("name", "asset", "a", "z", "how", "id", "props", "stars", "whole", "deps", "fn", "group", "cjs", "touched")
 
     def __init__(self, name, asset, a, z, how, id=None, group=None):
         self.name, self.asset, self.a, self.z, self.how, self.id, self.group = name, asset, a, z, how, id, group
-        self.props, self.stars, self.whole, self.deps, self.fn, self.cjs = {}, [], None, None, None, False
+        self.props, self.stars, self.whole, self.deps, self.fn, self.cjs, self.touched = {}, [], None, None, None, False, set()
 
 
 class Cls:
@@ -110,7 +111,8 @@ class Reader:
     def asset(self, name, b):
         tree = parse(b)
         i, root = len(self.assets), tree.root_node
-        self.assets.append({"name": name, "b": b, "tree": tree, "lines": None})
+        self.assets.append({"name": name, "b": b, "tree": tree, "lines": None, "tables": {m[1] for m in re.finditer(rb"(?<![\w$.])([\w$]+)" + RUNNER.pattern, b)},
+                            "parcel": {m[1] for m in re.finditer(rb"(?<![\w$.])([\w$]+)\s*=\s*[\w$.]+\.register\b", b)} if b"parcelRequire" in b else None})
         if root.has_error:
             self.errors += 1
         m = Mod(name, i, 0, len(b), "file")
@@ -232,8 +234,9 @@ class Reader:
                 if self.bundle_call(ai, b, ct, ak, scope, fi, mod, add):
                     continue
                 ev = literal(ak[0]) if ak and ak[0].type in ("string", "template_string") else None
+                sets = len(ak) == 4 and ak[1].type == "string" and ak[2].type == ak[3].type == "arrow_function"         # Parcel: export(exports, "name", () => value, v => value = v)
                 for c in ak:
-                    push(c, ("arg", ct, ev))
+                    push(c, ("setter",) if sets and c == ak[3] else ("arg", ct, ev))
                 continue
             if k in FUNCS:
                 self.function(n, k, scope, fi, mod, hint, ai, b, add)
@@ -349,6 +352,12 @@ class Reader:
                 name = text(hint[1]) if hint[1] is not None else ""
         if hint and hint[0] == "class":
             cls = hint[2]
+        given = n.child_by_field_name("parameter") or n.child_by_field_name("parameters")
+        if k == "arrow_function" and hint and (hint[0] == "setter" or name == "set") and given is not None:
+            e = n.child_by_field_name("body")
+            if e.type == "assignment_expression" and e.child_by_field_name("left").type == "identifier" and e.child_by_field_name("right").text == given.text.strip(b"()"):
+                self._fn(n, scope, "set", fi, mod, ai)           # the setter of an export. If another file uses it, settle() sees that
+                return
         if len(name) > 80 or "\n" in name:
             name = ""
         i = self._fn(n, None, name, fi, own or mod, ai, nat)
@@ -491,7 +500,8 @@ class Reader:
             deps = names(ak[2]) if len(ak) > 2 and ak[2].type == "array" else []
             self.module(ai, ak[0], "Metro", literal(ak[1]), scope, fi, ["global", "require", "importDefault", "importAll", "module", "exports", "deps"], add, "metro", deps)
             return True
-        if len(ak) == 2 and (ct.endswith(".register") or re.fullmatch(r"[\w$]+", ct) and re.search(rb"(?<![\w$.])" + re.escape(ct.encode()) + rb"\s*=\s*[\w$.]+\.register\b", b)) and literal(ak[0]) is not None and ak[1].type in FUNCS and re.search(rb"parcelRequire", b):
+        parcel = self.assets[ai]["parcel"]
+        if parcel is not None and len(ak) == 2 and (ct.endswith(".register") or ct.encode() in parcel) and literal(ak[0]) is not None and ak[1].type in FUNCS:
             self.module(ai, ak[1], "Parcel", literal(ak[0]), scope, fi, ["module", "exports"], add, "parcel")
             return True
         if ct == "define" and ak[-1].type in FUNCS and len(ak) > 1 and any(a.type == "array" for a in ak) and literal(ak[0]) is not None and ak[0].type == "string":   # AMD
@@ -564,7 +574,7 @@ class Reader:
         name = hint[1] if hint and hint[0] == "name" and hint[1] is not None else None
         loader = b"webpackJsonp" in pre or b"webpackChunk" in pre or re.search(rb"\.push\(\[\[[^\]]*\],\s*$", pre) or re.search(rb"exports\.modules\s*=\s*$", pre)
         if not loader and name is not None:
-            loader = re.search(rb"(?<![\w$.])" + re.escape(name.text) + RUNNER.pattern, b)
+            loader = name.text in self.assets[ai]["tables"]
         if not loader and hint and hint[0] == "arg" and fi is not None:                                                 # !function(modules) {...}([...]), webpack 4
             loader = re.search(rb"\(\s*$", pre) and RUNNER.search(b[max(0, n.start_byte - 60000):n.start_byte])
         if not loader:
@@ -606,6 +616,8 @@ class Reader:
                     o[1].cjs = True
             elif o and k == "exports" and o[0] == "module":
                 o[1].whole = v if o[1].whole is None else o[1].whole
+            elif o and o[0] in ("mod", "interop") and k:
+                o[1].touched.add(k)
             elif o and o[0] in ("obj", "fn", "cls", "proto") and k:
                 key = (o[0], o[1] if o[0] != "obj" else (o[1].start_byte, o[1].end_byte, o[3]), k)
                 self.extra[key] = v if key not in self.extra else None
@@ -619,7 +631,7 @@ class Reader:
                     g = self.getter(ak[2], scope)
                     if g:
                         o[1].props.setdefault(literal(ak[1]), g)
-            elif len(ak) == 2 and ak[1].type == "object" or len(ak) == 3 and ak[1].type == "string" and ak[2].type in FUNCS:
+            elif len(ak) == 2 and ak[1].type == "object" or len(ak) in (3, 4) and ak[1].type == "string" and ak[2].type in FUNCS:
                 f = self.ev(callee, scope)
                 helper = f and (f[0] == "req" and f[2] in ("d", "__export", "s") or f[0] == "fn" and b"get:" in self.src(f[1])[:400] and b"enumerable" in self.src(f[1])[:400])
                 if helper:
@@ -806,6 +818,8 @@ class Reader:
     def exported(self, m, k, deep=0, seen=()):
         if deep > 40 or m in seen:
             return None
+        if k in m.touched:                                       # another file gives it a new value
+            return ("glob", f"{self.modname(m)}::{k}")
         if k in m.props:
             return self.source(m.props[k], deep + 1) or ("glob", f"{self.modname(m)}::{k}")
         if m.whole is not None:
@@ -853,8 +867,9 @@ class Reader:
             return ("glob", g + k) if len(g) < 200 else None
         if t == "obj":
             key = ("obj", (o[1].start_byte, o[1].end_byte, o[3]), k)
-            if key in self.extra:
-                return self.source(self.extra[key], deep + 1)
+            if key in self.extra:                                # given a value later; if it also had one from the start, either is possible
+                had = any(text(q) == k for p in o[1].named_children for q in [p if p.type == "shorthand_property_identifier" else p.child_by_field_name("key" if p.type == "pair" else "name")] if q is not None)
+                return None if had else self.source(self.extra[key], deep + 1)
             for p in o[1].named_children:
                 if p.type == "pair":
                     q = p.child_by_field_name("key")
@@ -1403,15 +1418,18 @@ def load(path, sha):
             return Js(files, json.load(f))
     except (OSError, ValueError):
         pass
-    r = Reader(files)
-    if not r.assets:
-        raise Fail("no JavaScript was found in it" + (f" ({r.files.skipped} files in node_modules were not read)" if r.files.skipped else ""))
-    old = sys.getrecursionlimit()
+    old, tidy = sys.getrecursionlimit(), gc.isenabled()
     sys.setrecursionlimit(max(old, 6000))
+    gc.disable()                                                 # millions of small objects, all still in use: looking for garbage takes a third of the time
     try:
+        r = Reader(files)
+        if not r.assets:
+            raise Fail("no JavaScript was found in it" + (f" ({r.files.skipped} files in node_modules were not read)" if r.files.skipped else ""))
         uses = r.finish()
     finally:
         sys.setrecursionlimit(old)
+        if tidy:
+            gc.enable()
     j = {"assets": [a["name"] for a in r.assets], "errors": r.errors, "info": r.info,
          "fns": [[f.asset, f.a, f.z, r.full[i], r.spot(f.asset, f.a), -1 if f.up is None else f.up] for i, f in enumerate(r.fns)],
          "mods": [[r.modname(m), m.asset, m.a, m.z, m.how, -1 if m.fn is None else m.fn] for m in r.mods], "uses": [list(u) for u in uses], "maps": sorted(r.maps)}

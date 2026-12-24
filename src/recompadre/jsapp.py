@@ -45,14 +45,11 @@ def study(r, uses):
             continue
         fi, at, kind, t, how, args, scope, v = u
         a = [x for x in args.named_children if x.type != "comment"]
-        e = t[10:] if t.startswith("electron::") else ""
-        if e in SEND | TAKE | BACK or t in ("*.webContents.send", "*.send", "electron::BrowserWindow#webContents.send") and a and len(a) and _tomain(r, uses, u, a):
-            if not a:
-                continue
+        e = t[10:].removeprefix("remote.") if t.startswith("electron::") else ""
+        if a and (e in SEND | TAKE | BACK or e == "BrowserWindow#webContents.send" or t == "*.send" and _tomain(u)):
             ch = names(a[0], scope, fi)
             if not ch:
                 info["unknown"].append(f"the channel of {t} in function {fi} is worked out while running")
-                info.setdefault("_fix", []).append((len(info["unknown"]) - 1, fi, at, t))
             for c, who, seen in ch:
                 side = "page" if e in SEND | BACK else "system"
                 d = takes if e in TAKE | BACK else sends
@@ -115,10 +112,9 @@ def study(r, uses):
                 info["title"] = clean(f"{j.get('productName') or j.get('name')} {j.get('version', '')}")[:120]
             except (ValueError, AttributeError):
                 info["unknown"].append("package.json cannot be read")
-    info.pop("_fix", None)
 
 
-def _tomain(r, uses, u, a):
+def _tomain(u):
     """something.send(channel): only when the receiver is a window's webContents, or the event of a message handler"""
     callee = u[5].parent
     c = callee.child_by_field_name("function") if callee is not None else None
