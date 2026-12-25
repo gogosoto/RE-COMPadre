@@ -267,6 +267,12 @@
       "question": "README: speed on console games?",
       "answer": "The owner asked for the measured speed on a PlayStation 1 and a Wii game in the README, without game names. This replaces the earlier rule of no numbers from commercial games there. Game files stay out of the repository.",
       "date": "2026-12-24"
+    },
+    {
+      "stage": "feature",
+      "question": "save-goes-on: where is the note of an unfinished save kept?",
+      "answer": "In the tool's own work folder, never in the saved folder: one line per function written, with the folder and a check of the saved names first. Another folder, or names saved since, means no going on. The note is removed when the save ends.",
+      "date": "2026-12-25"
     }
   ],
   "features": {
@@ -674,6 +680,24 @@
         "screens": [],
         "steps": {},
         "date": "2026-12-24"
+      },
+      {
+        "id": "save-goes-on",
+        "title": "save goes on where it stopped when it is cut off and run again with the same folder",
+        "size": "small",
+        "weight": "T1",
+        "spec": "",
+        "branch": "main",
+        "pr": "",
+        "tracker": "",
+        "tests": {
+          "unit": "pass (238 tests)",
+          "smoke": "pass",
+          "e2e": "not set up"
+        },
+        "screens": [],
+        "steps": {},
+        "date": "2026-12-25"
       }
     ]
   },
@@ -732,9 +756,9 @@
   },
   "security": {
     "last": {
-      "date": "2026-12-24",
+      "date": "2026-12-25",
       "method": 1,
-      "scope": "ps1-on-main-and-readme",
+      "scope": "save-goes-on",
       "result": "passed",
       "verifier": "none needed",
       "tools": []

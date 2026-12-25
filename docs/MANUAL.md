@@ -198,7 +198,7 @@ recompadre save out         # a new folder with every function as C, every call 
 
 Three lists sit beside the code: `functions.tsv`, `calls.tsv` and `strings.tsv`. Open `README.txt` in the folder first: it has the counts.
 
-A name is only a word. No claim is ever checked with one, and a guess stays marked as a guess. The folder must be new or empty. The C is a reading aid: the field and variable names are ours and there are no real types. It is still the program's code, so it belongs to whoever owns the program.
+A name is only a word. No claim is ever checked with one, and a guess stays marked as a guess. The folder must be new or empty. A save that was cut off is the one exception: give the same folder again and it goes on where it stopped, without writing a function twice. The C is a reading aid: the field and variable names are ours and there are no real types. It is still the program's code, so it belongs to whoever owns the program.
 
 ### Try a function
 

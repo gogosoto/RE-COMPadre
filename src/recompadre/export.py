@@ -7,6 +7,7 @@ import os
 import re
 import sys
 import tempfile
+import zlib
 
 from . import naming
 from .index import CALL, JMP
@@ -17,7 +18,14 @@ NAME = re.compile(r"\b(sub|g)_([0-9a-f]{7,16})\b")
 
 def run(c, a, say):
     d = os.path.abspath(a.dir)
-    if os.path.lexists(d) and (os.path.islink(d) or not os.path.isdir(d) or os.listdir(d)):
+    log = os.path.join(c.work, "save-unfinished.tsv")            # a save that was cut off: its folder and the saved names, then a line per function written
+    mark = f"{d}\t{zlib.crc32(json.dumps(c.cfg.get('names', {}), sort_keys=True).encode()):x}\n"
+    done, new = {}, "x"
+    if os.path.isfile(log) and os.path.isdir(os.path.join(d, "code")) and not os.path.islink(d):
+        with open(log, encoding="utf-8") as f:
+            if f.readline() == mark:
+                done, new = {int(x[0], 16): x[1:] for x in (r[:-1].split("\t") for r in f if r.endswith("\n")) if len(x) == 4}, "w"
+    if new == "x" and os.path.lexists(d) and (os.path.islink(d) or not os.path.isdir(d) or os.listdir(d)):
         raise Fail(f"{a.dir} already has something in it. Give a new or empty folder")
     z, ix = c.z, c.ix
     z.prepare()
@@ -29,7 +37,7 @@ def run(c, a, say):
     files, taken = {}, set()
 
     def table(name, head):
-        f = open(os.path.join(d, name), "x", encoding="utf-8", newline="\n")
+        f = open(os.path.join(d, name), new, encoding="utf-8", newline="\n")
         f.write("\t".join(head) + "\n")
         return f
     count = {"agree": 0, "differ": 0, "partial": 0, "missing": 0}
@@ -37,8 +45,12 @@ def run(c, a, say):
     mine, show = names.starts, names.show
     todo, filled, cuts = sum(1 for lo in mine if theirs.get(lo, ("missing",))[0] != "complete"), 0, 0
     some = lambda v, n: ", ".join(show(x) for x in v[:n]) + (f" and {len(v) - n} more" if len(v) > n else "")      # noqa: E731
+    if done:
+        say(f"going on with the save that was cut off: {len(done):,} of {len(mine):,} functions are there already")
     with table("functions.tsv", ["start", "end", "bytes", "c", "calls_check", "calls", "called_from", "name", "file"]) as ft, \
-            table("calls.tsv", ["site", "from", "to", "kind", "from_name", "to_name"]) as ct:
+            table("calls.tsv", ["site", "from", "to", "kind", "from_name", "to_name"]) as ct, \
+            open(log, "w", encoding="utf-8", buffering=1) as lf:
+        lf.write(mark + "".join(f"{lo:X}\t" + "\t".join(v) + "\n" for lo, v in done.items()))
         for lo in mine:
             parts = ix.parts(lo)
             hi = c.fn(lo)[1]
@@ -50,28 +62,29 @@ def run(c, a, say):
             status, code = theirs.get(lo, ("missing", ""))
             lack = [t for t in calls if f"sub_{z.a(t)[2:]}" not in code and (t not in c.names or c.names[t] not in code)]
             check = status if status != "complete" else "differ" if lack else "agree"
-            code, left, cut = NAME.sub(lambda m: f"{m[1]}_{int(m[2], 16) - c.base:X}", code).split("\n"), 0, False
-            if status != "complete" or away:                     # one question to zword per function: it says which instruction each line comes from
+            old = done.get(lo)                                   # written before the save was cut off: its file stays as it is
+            code, left, vec, cut = NAME.sub(lambda m: f"{m[1]}_{int(m[2], 16) - c.base:X}", code).split("\n"), 0, *((int(old[0]), int(old[1])) if old else (0, 0))
+            if not old and (status != "complete" or away):       # one question to zword per function: it says which instruction each line comes from
                 with contextlib.suppress(Fail):
                     dd = c.decompile(lo)
-                    code, left = [x for _, x in dd["lines"]], dd["blanks"]
-                    filled += dd["vec"]
+                    code, left, vec = [x for _, x in dd["lines"]], dd["blanks"], dd["vec"]
                     if away:
                         code, cut = names.cut(lo, dd["lines"])
-                        cuts += cut
-                todo -= status != "complete"
-                if todo % 500 == 0 and status != "complete":
-                    print(f"filling in gaps: {todo:,} functions to go", file=sys.stderr, flush=True)
+                if (todo - 1) % 500 == 0 and status != "complete":
+                    print(f"filling in gaps: {todo - 1:,} functions to go", file=sys.stderr, flush=True)
+            filled, cuts, todo = filled + vec, cuts + cut, todo - (status != "complete")
             count[check if check in count else "partial"] += 1
             by = [x for x in ix.to(lo) if x[2] in (CALL, JMP) and not any(p <= x[1] < q for p, q in parts)]
             who = sorted({c.fn(x[1])[0] for x in by if c.fn(x[1])})
             name, kind, why = names.names.get(lo, ("", "", ""))
-            path = names.file(lo)
-            if path.lower() in taken:                            # two names that differ only in a sign or in upper and lower case
+            path = old[2] if old else names.file(lo)
+            if not old and path.lower() in taken:                            # two names that differ only in a sign or in upper and lower case
                 path = f"{path[:-2]}_{lo:X}.c"
             taken.add(path.lower())
             files[lo] = path
             ft.write(f"{lo:X}\t{hi:X}\t{sum(q - p for p, q in parts)}\t{status}\t{check}\t{len(calls)}\t{len(by)}\t{name}\tcode/{path}\n")
+            if old:
+                continue
             texts = [json.dumps(names.texts[x][:80]) for x in names.uses.get(lo, ())]
             head = [f"// {show(lo)}", f"// {lo:X}-{hi:X}, {sum(q - p for p, q in parts)} bytes",
                     "// Name: " + ({"sure": "from the program itself, ", "class": "the class is from the program itself, the number is ours: ", "guess": "a guess, ", "yours": ""}[naming.SURE[kind]] + why if name else "none. The program does not say what this function is called")]
@@ -91,9 +104,10 @@ def run(c, a, say):
             if away:                                             # the second engine follows such a jump, so its C can run on into the other function
                 head.append(f"// It leaves by jumping to {some(away, 6)}." + (" The code of that function is cut from the C below." if cut else " C below that jump can belong to the function it jumps to."))
             os.makedirs(os.path.dirname(os.path.join(d, "code", path)), exist_ok=True)
-            with open(os.path.join(d, "code", path), "x", encoding="utf-8", newline="\n") as f:
+            with open(os.path.join(d, "code", path), new, encoding="utf-8", newline="\n") as f:
                 f.write("\n".join([*head, "", *names.code(code, lo)]).rstrip("\n") + "\n")
-    sure = index_file(d, names, files, c)
+            lf.write(f"{lo:X}\t{vec}\t{int(cut)}\t{path}\n")
+    sure = index_file(d, names, files, c, new)
     n = 0
     with table("strings.tsv", ["address", "used_at", "text"]) as st:
         for s in c.img.sections:
@@ -125,8 +139,9 @@ def run(c, a, say):
              "This folder holds code from the program. It belongs to whoever owns the program: keep it out of public places."]
     if extra:
         lines.insert(6, f"The second engine also has {len(extra)} function start(s) our reader does not: " + ", ".join(f"{x:X}" for x in extra[:8]))
-    with open(os.path.join(d, "README.txt"), "x", encoding="utf-8", newline="\n") as f:
+    with open(os.path.join(d, "README.txt"), new, encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
+    os.remove(log)
     say(f"saved to {d}")
     if cuts:
         say(f"In {cuts:,} functions the second engine had read on into the next function. That part is cut.")
@@ -135,10 +150,10 @@ def run(c, a, say):
     say("Open README.txt there first.")
 
 
-def index_file(d, names, files, c):
+def index_file(d, names, files, c, new):
     """INDEX.md and names.tsv. Returns how many names there are of each kind"""
     groups, sure = {}, dict.fromkeys(naming.SURE.values(), 0)
-    with open(os.path.join(d, "names.tsv"), "x", encoding="utf-8", newline="\n") as f:
+    with open(os.path.join(d, "names.tsv"), new, encoding="utf-8", newline="\n") as f:
         f.write("address\tname\tsure\thow_we_know\tfile\n")
         for lo, path in files.items():
             groups.setdefault(path.split("/")[0], []).append(lo)
@@ -148,7 +163,7 @@ def index_file(d, names, files, c):
                 f.write(f"{lo:X}\t{n}\t{naming.SURE[kind]}\t{why}\tcode/{path}\n")
     note = {"guessed": "names that are guesses", "named": "names without a class", "unnamed": "no name; sorted into folders by address"}
     order = sorted(groups, key=lambda g: (g in note, g.lower()))
-    with open(os.path.join(d, "INDEX.md"), "x", encoding="utf-8", newline="\n") as f:
+    with open(os.path.join(d, "INDEX.md"), new, encoding="utf-8", newline="\n") as f:
         f.write(f"# {c.img.name}\n\nEvery function is one file under `code/`. A name marked (guess) is ours.\n\n| Folder | Functions | |\n| --- | ---: | --- |\n")
         for g in order:
             f.write(f"| [{g}](code/{g}) | {len(groups[g]):,} | {note.get(g, '')} |\n")

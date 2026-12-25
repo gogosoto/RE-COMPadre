@@ -106,3 +106,34 @@ def test_a_text_becomes_a_name_only_when_it_says_enough():
     assert naming.slug("AccusationFailedInnocent") == "AccusationFailedInnocent"
     assert naming.slug("Could not find clue with id %d") == "could_not_find_clue_with"
     assert naming.slug("none") is None and naming.slug("%s %d") is None and naming.slug("OK") is None
+
+
+def test_a_save_that_was_cut_off_goes_on_where_it_stopped(tmp_path, monkeypatch):
+    """the second run writes only what is missing, and the folder is the same as one from a save that was never cut"""
+    old = os.getcwd()
+    try:
+        opened(tmp_path, program())
+        real, asked = naming.Names.code, []
+
+        def stop_at_the_fourth(self, code, f):
+            if len(asked) == 3:
+                raise KeyboardInterrupt
+            asked.append(f)
+            return real(self, code, f)
+        monkeypatch.setattr(naming.Names, "code", stop_at_the_fourth)
+        try:
+            ask("save", tmp_path / "cut")
+            raise AssertionError("the save was not cut")
+        except KeyboardInterrupt:
+            pass
+        monkeypatch.setattr(naming.Names, "code", lambda self, code, f: asked.append(f) or real(self, code, f))
+        assert "already has something in it" in ask("save", tmp_path)                 # any other folder with something in it is still refused
+        t = ask("save", tmp_path / "cut")
+        assert "going on with the save that was cut off: 3 of 6" in t and "saved to" in t
+        assert len(asked) == len(set(asked)) == 6                                    # no function is written twice
+        ask("save", tmp_path / "whole")
+        tree = lambda d: {str(p.relative_to(d)): p.read_bytes() for p in d.rglob("*") if p.is_file()}     # noqa: E731
+        assert tree(tmp_path / "cut") == tree(tmp_path / "whole") and len(tree(tmp_path / "whole")) == 12
+        assert "already has something in it" in ask("save", tmp_path / "cut")          # finished: nothing is left to go on with
+    finally:
+        os.chdir(old)
